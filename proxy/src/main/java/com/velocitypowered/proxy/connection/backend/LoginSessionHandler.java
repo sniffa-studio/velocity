@@ -51,6 +51,7 @@ import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import studio.sniffa.velocity.switching.SwitchObservation;
 
 /**
  * Handles a player trying to log into the proxy.
@@ -151,6 +152,14 @@ public class LoginSessionHandler implements MinecraftSessionHandler {
 
     // The player has been logged on to the backend server, but we're not done yet. There could be
     // other problems that could arise before we get a JoinGame packet from the server.
+
+    // The backend has accepted the login. Everything up to here was reaching it and getting through
+    // its own login sequence; everything after is it configuring the client. Splitting the two says
+    // whether a slow join is the backend being slow to answer or the data being large.
+    final SwitchObservation observation = serverConn.getPlayer().getSwitchObservation();
+    if (observation != null) {
+      observation.mark("backend-login");
+    }
 
     // Move into the PLAY phase.
     MinecraftConnection smc = serverConn.ensureConnected();

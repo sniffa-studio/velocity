@@ -17,6 +17,8 @@
 
 package studio.sniffa.velocity.switching;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -59,11 +61,15 @@ public final class SwitchObservation {
   private final String username;
   private final Kind kind;
 
+  private final List<Mark> marks = new ArrayList<>();
+
   private String serverName = "?";
-  private long configFinishedNanos;
   private String previousFingerprint;
   private String currentFingerprint;
   private boolean reported;
+
+  private record Mark(String label, long nanos) {
+  }
 
   public SwitchObservation(String username, Kind kind) {
     this.username = username;
@@ -95,6 +101,23 @@ public final class SwitchObservation {
   }
 
   /**
+   * Records that a named stage of the wait just ended.
+   *
+   * <p>The coarse split into configuring and joining was enough to find where the time goes between
+   * a switch and a login; it is not enough to find where it goes inside either. Marks let a phase be
+   * cut further without this class having to know what the phases are - each one reports the time
+   * since the previous mark, so the numbers always add up to the total.
+   *
+   * <p>Cheap enough to leave in: a nanosecond read and a two-field append, on a path that already
+   * involves several network round trips.
+   *
+   * @param label what just finished
+   */
+  public void mark(String label) {
+    marks.add(new Mark(label, System.nanoTime()));
+  }
+
+  /**
    * Records that the destination finished configuring the client.
    *
    * @param serverName          the server being switched to
@@ -104,9 +127,9 @@ public final class SwitchObservation {
   public void configurationFinished(String serverName, String previousFingerprint,
       String currentFingerprint) {
     this.serverName = serverName;
-    this.configFinishedNanos = System.nanoTime();
     this.previousFingerprint = previousFingerprint;
     this.currentFingerprint = currentFingerprint;
+    mark("configuring");
   }
 
   /**
@@ -125,15 +148,27 @@ public final class SwitchObservation {
     final long totalMillis = millisSince(startNanos);
     final String verdict = verdict();
 
-    if (configFinishedNanos == 0) {
-      // The configuration phase never completed, so the split would be a guess. Say what is known.
-      logger.info("[{}] {} -> {}: {}ms total, {}", kind, username, serverName, totalMillis, verdict);
-      return;
-    }
+    logger.info("[{}] {} -> {}: {}ms total [{}], {}", kind, username, serverName, totalMillis,
+        breakdown(), verdict);
+  }
 
-    final long configMillis = millisBetween(startNanos, configFinishedNanos);
-    logger.info("[{}] {} -> {}: {}ms total ({}ms configuring, {}ms joining), {}", kind, username,
-        serverName, totalMillis, configMillis, totalMillis - configMillis, verdict);
+  /**
+   * Renders the phases as "label Xms" in order, each measured from the previous mark.
+   *
+   * <p>The last phase is not a mark - it runs from the final mark to now, and is called "joining"
+   * because that is what is left once the destination has finished talking. Written this way the
+   * parts always sum to the total, so a phase that is missing shows up as a large unexplained one
+   * rather than as numbers that quietly do not add up.
+   */
+  private String breakdown() {
+    final StringBuilder out = new StringBuilder();
+    long previous = startNanos;
+    for (Mark mark : marks) {
+      out.append(mark.label()).append(' ').append(millisBetween(previous, mark.nanos()))
+          .append("ms, ");
+      previous = mark.nanos();
+    }
+    return out.append("joining ").append(millisSince(previous)).append("ms").toString();
   }
 
   private String verdict() {

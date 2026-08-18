@@ -133,6 +133,10 @@ public class AuthSessionHandler implements MinecraftSessionHandler {
               } else {
                 player.setPermissionFunction(function);
               }
+              // Velocity waits here for every plugin that answers PermissionsSetupEvent. Whatever
+              // LuckPerms does to load a user's data is inside this number, not ours - which is
+              // exactly why it is worth having as its own.
+              markLogin(player, "permissions");
               startLoginCompletion(player);
             }
           }, mcConnection.eventLoop());
@@ -267,6 +271,10 @@ public class AuthSessionHandler implements MinecraftSessionHandler {
   }
 
   private CompletableFuture<Void> connectToInitialServer(ConnectedPlayer player) {
+    // Everything between the permissions mark and here is PostLoginEvent, which Velocity also
+    // waits on - another place a plugin can quietly own a chunk of the player's wait.
+    markLogin(player, "post-login");
+
     Optional<RegisteredServer> initialFromConfig = player.getNextServerToTry();
     PlayerChooseInitialServerEvent event =
         new PlayerChooseInitialServerEvent(player, initialFromConfig.orElse(null));
@@ -279,8 +287,22 @@ public class AuthSessionHandler implements MinecraftSessionHandler {
             true);
         return;
       }
+      markLogin(player, "choose-server");
       player.createConnectionRequest(toTry.get()).fireAndForget();
     }, mcConnection.eventLoop());
+  }
+
+  /**
+   * Marks a stage of the login on the player's observation, if one is running.
+   *
+   * <p>Null-tolerant on purpose: a player who disconnects mid-login has no observation left, and a
+   * measurement is never worth an exception on a path that is already going wrong.
+   */
+  private static void markLogin(ConnectedPlayer player, String label) {
+    final SwitchObservation observation = player.getSwitchObservation();
+    if (observation != null) {
+      observation.mark(label);
+    }
   }
 
   @Override
