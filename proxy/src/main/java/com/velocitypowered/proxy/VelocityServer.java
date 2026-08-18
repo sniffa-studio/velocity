@@ -113,6 +113,7 @@ import org.checkerframework.checker.nullness.qual.EnsuresNonNull;
 import org.checkerframework.checker.nullness.qual.MonotonicNonNull;
 import org.checkerframework.checker.nullness.qual.NonNull;
 import org.checkerframework.checker.nullness.qual.Nullable;
+import studio.sniffa.velocity.command.PerfCommand;
 
 /**
  * Implementation of {@link ProxyServer}.
@@ -289,6 +290,16 @@ public class VelocityServer implements ProxyServer, ForwardingAudience {
     );
     new GlistCommand(this).register();
     new SendCommand(this).register();
+
+    // Ours: prints what SwitchObservation has been measuring. Registered here with the built-ins
+    // rather than from a plugin because the data lives in the proxy and a plugin cannot reach it.
+    final BrigadierCommand perfCommand = PerfCommand.create();
+    commandManager.register(
+        commandManager.metaBuilder(perfCommand)
+            .plugin(VelocityVirtualPlugin.INSTANCE)
+            .build(),
+        perfCommand
+    );
 
     this.doStartupConfigLoad();
 

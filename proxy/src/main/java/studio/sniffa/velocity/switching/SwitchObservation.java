@@ -18,7 +18,9 @@
 package studio.sniffa.velocity.switching;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -56,6 +58,8 @@ import org.apache.logging.log4j.Logger;
 public final class SwitchObservation {
 
   private static final Logger logger = LogManager.getLogger(SwitchObservation.class);
+
+  private static final SwitchStatistics STATISTICS = new SwitchStatistics();
 
   private final long startNanos = System.nanoTime();
   private final String username;
@@ -146,29 +150,58 @@ public final class SwitchObservation {
     reported = true;
 
     final long totalMillis = millisSince(startNanos);
+    final Map<String, Long> phases = phaseMillis();
     final String verdict = verdict();
 
     logger.info("[{}] {} -> {}: {}ms total [{}], {}", kind, username, serverName, totalMillis,
-        breakdown(), verdict);
+        render(phases), verdict);
+    STATISTICS.record(serverName, kind, totalMillis, phases);
   }
 
   /**
-   * Renders the phases as "label Xms" in order, each measured from the previous mark.
+   * The running history of everything measured so far. Static because there is one proxy and the
+   * question it answers - "is this normal for this server" - is about the proxy, not about any one
+   * player's connection.
    *
-   * <p>The last phase is not a mark - it runs from the final mark to now, and is called "joining"
-   * because that is what is left once the destination has finished talking. Written this way the
-   * parts always sum to the total, so a phase that is missing shows up as a large unexplained one
-   * rather than as numbers that quietly do not add up.
+   * @return the statistics
    */
-  private String breakdown() {
-    final StringBuilder out = new StringBuilder();
+  public static SwitchStatistics statistics() {
+    return STATISTICS;
+  }
+
+  /**
+   * How long each phase took, in the order they happened.
+   *
+   * <p>Insertion-ordered so a reader sees the sequence rather than an alphabet, and so the trailing
+   * "joining" stays where it belongs - at the end.
+   */
+  private Map<String, Long> phaseMillis() {
+    final Map<String, Long> phases = new LinkedHashMap<>();
     long previous = startNanos;
     for (Mark mark : marks) {
-      out.append(mark.label()).append(' ').append(millisBetween(previous, mark.nanos()))
-          .append("ms, ");
+      phases.put(mark.label(), millisBetween(previous, mark.nanos()));
       previous = mark.nanos();
     }
-    return out.append("joining ").append(millisSince(previous)).append("ms").toString();
+    phases.put("joining", millisSince(previous));
+    return phases;
+  }
+
+  /**
+   * Renders the phases as "label Xms" in order.
+   *
+   * <p>The trailing "joining" is not a mark - it runs from the final mark to the end. Written this
+   * way the parts always sum to the total, so a phase nobody marked shows up as one large
+   * unexplained block rather than as numbers that quietly do not add up.
+   */
+  private static String render(Map<String, Long> phases) {
+    final StringBuilder out = new StringBuilder();
+    for (Map.Entry<String, Long> phase : phases.entrySet()) {
+      if (out.length() > 0) {
+        out.append(", ");
+      }
+      out.append(phase.getKey()).append(' ').append(phase.getValue()).append("ms");
+    }
+    return out.toString();
   }
 
   private String verdict() {
