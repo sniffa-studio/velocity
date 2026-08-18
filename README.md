@@ -71,11 +71,16 @@ At the time of writing our own servers run different Minecraft versions — lobb
 others on 1.21.11 — so the honest expectation for "skippable" is "rarely, for now". Aligning
 the versions is probably worth more than the patch.
 
-*Known gap:* tags are not fingerprinted. `TagsUpdatePacket` arrives decoded into a map rather
-than as a hashable payload, so covering it means editing an upstream packet class, which this
-stage does not justify. Two servers with matching registries but differing tags would be
-reported as eligible. **Tags must be in the fingerprint before this ever decides a real
-switch.**
+The fingerprint covers registry data and tags — everything the configuration phase hands a
+client that it then keeps. Tags need a detour: `TagsUpdatePacket` arrives decoded into a map
+with no payload left to hash, so it is encoded back out and that is hashed instead. The bytes
+need not match the wire, only be the same for the same content, which they are. Two servers
+sending identical tags in a different order would read as differing — the harmless direction,
+since it costs a configuration round that could have been skipped rather than skipping one
+that could not.
+
+Anything a future Minecraft version adds to the configuration phase has to be folded in too,
+before the verdict can be trusted to decide a real switch.
 
 **2. Skipping the configuration state — not written yet.**
 

@@ -17,7 +17,11 @@
 
 package studio.sniffa.velocity.switching;
 
+import com.velocitypowered.api.network.ProtocolVersion;
+import com.velocitypowered.proxy.protocol.MinecraftPacket;
+import com.velocitypowered.proxy.protocol.ProtocolUtils;
 import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
@@ -92,6 +96,34 @@ public final class RegistryFingerprint {
     // afterwards is affected by us walking the bytes here.
     digest.update(buf.duplicate().nioBuffer());
     anythingRecorded = true;
+  }
+
+  /**
+   * Folds a packet that arrives decoded rather than as a payload into the fingerprint, by encoding
+   * it back out and hashing that.
+   *
+   * <p>Needed for tags. Unlike registry data, {@code TagsUpdatePacket} is parsed into a map on the
+   * way in, so there is no original payload left to hash. Re-encoding costs one buffer per switch,
+   * which is the cheapest correct option available without changing how upstream reads the packet.
+   *
+   * <p>What matters for a fingerprint is not that the bytes match the wire, only that identical
+   * content always produces identical bytes. It does: the map preserves the order it was decoded
+   * in, and encoding walks it in that order. Two servers sending the same tags in a different order
+   * would hash differently and be reported as differing - the harmless direction to be wrong in,
+   * since it costs a configuration round that could have been skipped rather than skipping one that
+   * could not.
+   *
+   * @param packet          the packet to record
+   * @param protocolVersion the protocol version to encode with
+   */
+  public void record(MinecraftPacket packet, ProtocolVersion protocolVersion) {
+    final ByteBuf buf = Unpooled.buffer();
+    try {
+      packet.encode(buf, ProtocolUtils.Direction.CLIENTBOUND, protocolVersion);
+      record(buf);
+    } finally {
+      buf.release();
+    }
   }
 
   /**

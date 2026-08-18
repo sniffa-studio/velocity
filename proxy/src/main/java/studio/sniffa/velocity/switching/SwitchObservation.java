@@ -44,6 +44,10 @@ import org.apache.logging.log4j.Logger;
  * <p>Observation only. Nothing here changes a switch; it only reports one, so that the change that
  * eventually does is aimed at something measured rather than assumed.
  *
+ * <p>The fingerprint covers registry data and tags - everything the configuration phase hands a
+ * client that it then keeps. Anything added to that phase in a future Minecraft version has to be
+ * folded in as well before the verdict can be trusted to decide a real switch.
+ *
  * <p>One instance belongs to one switch, and is only touched from the connection event loops that
  * drive that switch.
  */

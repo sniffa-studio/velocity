@@ -132,6 +132,7 @@ public class ConfigSessionHandler implements MinecraftSessionHandler {
 
   @Override
   public boolean handle(TagsUpdatePacket packet) {
+    registryFingerprint.record(packet, serverConn.ensureConnected().getProtocolVersion());
     serverConn.getPlayer().getConnection().write(packet);
     return true;
   }
