@@ -53,6 +53,7 @@ public final class SwitchObservation {
 
   private final long startNanos = System.nanoTime();
   private final String username;
+  private final Kind kind;
 
   private String serverName = "?";
   private long configFinishedNanos;
@@ -60,8 +61,33 @@ public final class SwitchObservation {
   private String currentFingerprint;
   private boolean reported;
 
-  public SwitchObservation(String username) {
+  public SwitchObservation(String username, Kind kind) {
     this.username = username;
+    this.kind = kind;
+  }
+
+  /**
+   * Which kind of wait this is.
+   *
+   * <p>Worth separating even though the phases are the same, because the two are fixed by different
+   * work. A slow {@link #LOGIN} points at the backend's startup or at how long it takes to hand a
+   * fresh client its world; a slow {@link #SWITCH} is what this fork exists to shorten. Averaging
+   * them together would hide both.
+   */
+  public enum Kind {
+    LOGIN("login"),
+    SWITCH("switch");
+
+    private final String label;
+
+    Kind(String label) {
+      this.label = label;
+    }
+
+    @Override
+    public String toString() {
+      return label;
+    }
   }
 
   /**
@@ -97,19 +123,23 @@ public final class SwitchObservation {
 
     if (configFinishedNanos == 0) {
       // The configuration phase never completed, so the split would be a guess. Say what is known.
-      logger.info("[switch] {} -> {}: {}ms total, {}", username, serverName, totalMillis, verdict);
+      logger.info("[{}] {} -> {}: {}ms total, {}", kind, username, serverName, totalMillis, verdict);
       return;
     }
 
     final long configMillis = millisBetween(startNanos, configFinishedNanos);
-    logger.info("[switch] {} -> {}: {}ms total ({}ms configuring, {}ms joining), {}", username,
+    logger.info("[{}] {} -> {}: {}ms total ({}ms configuring, {}ms joining), {}", kind, username,
         serverName, totalMillis, configMillis, totalMillis - configMillis, verdict);
   }
 
   private String verdict() {
-    if (previousFingerprint == null) {
-      // First join for this client, so there was no configuration round to skip.
+    if (kind == Kind.LOGIN) {
+      // A login has no earlier configuration round to be redundant with, so there is nothing to
+      // skip and nothing to judge. The timing is the whole point here.
       return "first join";
+    }
+    if (previousFingerprint == null) {
+      return "no earlier fingerprint to compare against";
     }
     if (currentFingerprint == null) {
       return "destination sent no registry data, cannot judge";

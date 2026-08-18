@@ -54,6 +54,7 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.checkerframework.checker.nullness.qual.MonotonicNonNull;
+import studio.sniffa.velocity.switching.SwitchObservation;
 
 /**
  * A session handler that is activated to complete the login phase.
@@ -111,6 +112,12 @@ public class AuthSessionHandler implements MinecraftSessionHandler {
       if (server.getConfiguration().isLogPlayerConnections()) {
         logger.info("{} has connected", player);
       }
+
+      // Authentication is done; from here the proxy is on its own clock - connecting a backend,
+      // relaying its configuration, getting the client into a world. That stretch is ours to make
+      // fast, unlike the session-server round trip before it, so this is where the timer starts.
+      player.setSwitchObservation(
+          new SwitchObservation(player.getUsername(), SwitchObservation.Kind.LOGIN));
 
       return server.getEventManager()
           .fire(new PermissionsSetupEvent(player, ConnectedPlayer.DEFAULT_PERMISSIONS))

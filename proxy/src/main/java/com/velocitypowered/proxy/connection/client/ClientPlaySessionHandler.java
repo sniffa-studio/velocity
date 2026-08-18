@@ -612,7 +612,8 @@ public class ClientPlaySessionHandler implements MinecraftSessionHandler {
 
     // From here until the player is back in a world is exactly the pause they see as "Loading
     // terrain". Start the clock at the top so nothing in between is left out of the measurement.
-    player.setSwitchObservation(new SwitchObservation(player.getUsername()));
+    player.setSwitchObservation(
+        new SwitchObservation(player.getUsername(), SwitchObservation.Kind.SWITCH));
 
     if (existingConnection != null) {
       // Shut down the existing server connection.
