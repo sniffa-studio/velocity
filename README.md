@@ -1,89 +1,125 @@
 # sniffa-velocity
 
-Ein Fork von [PaperMC/Velocity](https://github.com/PaperMC/Velocity) für die Sniffa-Studio-Infrastruktur.
+A fork of [PaperMC/Velocity](https://github.com/PaperMC/Velocity) for Sniffa Studio's network.
 
-Die Original-README von Velocity liegt als [UPSTREAM-README.md](UPSTREAM-README.md) daneben.
+Velocity's own README is kept alongside as [UPSTREAM-README.md](UPSTREAM-README.md).
 
-## Warum ein Fork
+## Why this fork exists
 
-Genau ein Grund, und der ist konkret: **nahtloser Serverwechsel**.
+One reason, and it is specific: **seamless server switching**.
 
-Ab Minecraft 1.20.2 schickt Velocity den Client bei jedem Serverwechsel durch den
-Configuration-State. `ClientPlaySessionHandler` sagt selbst, warum das weh tut:
+From Minecraft 1.20.2 on, Velocity puts a switching client back through the configuration
+state. `ClientPlaySessionHandler` says why that hurts, in its own words:
 
 ```java
 // Config state clears everything in the client. No need to clear later.
 ```
 
-Der Client leert alles und zeigt „Loading terrain". Zwischen Lobby, Gameshow und Hide & Seek
-sieht der Spieler das mehrfach pro Runde.
+The client throws everything away and shows "Loading terrain". Between lobby, gameshow and
+hide & seek a player sees that several times a round.
 
-Der schnelle Pfad existiert in Velocity noch (`doFastClientServerSwitch` — JoinGame + Respawn,
-ohne Entity-ID-Rewrites), wird für 1.20.2+ aber nicht mehr benutzt.
+The fast path still exists in Velocity — `doFastClientServerSwitch()`, which sends JoinGame
+plus a Respawn and skips entity-ID rewriting entirely — but it is no longer used for modern
+clients.
 
-**Warum das kein Plugin sein kann:** Der einzige API-Haken an dieser Stelle ist
-`PlayerEnterConfigurationEvent`, und der ist ein nacktes Record — nicht `Cancellable`, kein
-Rückgabewert. Ein Plugin darf zuschauen, nicht eingreifen.
+**Why this cannot be a plugin.** The only API hook at that point is
+`PlayerEnterConfigurationEvent`, and it is a bare record: not `Cancellable`, no return value.
+A plugin may watch the switch happen. It cannot stop it.
 
-Alles andere, was wir am Proxy brauchen — Zugangskontrolle, Server-Registry, MOTD, Commands —
-liegt in `sniffa-proxy` als normales Plugin und bleibt dort.
+Everything else we want from the proxy — access control, server registry, MOTD, commands —
+lives in `sniffa-proxy` as an ordinary plugin and stays there.
 
-## Die Regel
+## The rule
 
-> **Was ein Plugin sein kann, wird ein Plugin.**
+> **If it can be a plugin, it is a plugin.**
 
-Jeder Patch hier kostet bei jeder Velocity-Version Rebase-Zeit. Der Fork bleibt nur wartbar,
-solange er klein bleibt. Wenn du überlegst, etwas hier reinzuschreiben: prüfe erst, ob die
-Velocity-API es hergibt. Tut sie es, gehört es nach `sniffa-proxy`.
+Every patch here costs rebase time on every Velocity release. This fork stays maintainable
+only while it stays small. Before writing anything here, check whether the Velocity API
+already allows it. If it does, it belongs in `sniffa-proxy`.
 
-## Stand
+## Status
 
 | | |
 |---|---|
-| Basiert auf | `upstream/dev/4.0.0` |
-| Upstream-Basis | Tag `upstream-base` |
-| Eigene Patches | *noch keine* |
-| Lizenz | GPL-3.0 (von Velocity geerbt, bleibt) |
+| Based on | `upstream/dev/4.0.0` |
+| Divergence point | tag `upstream-base` |
+| License | GPL-3.0, inherited from Velocity, unchanged |
 
-Solange „eigene Patches" leer ist, ist dieser Build byte-nah an offiziellem Velocity. Das ist
-Absicht: erst läuft der Fork unverändert in Produktion, dann kommt der erste Patch.
+### Patches
 
-## Bauen
+**1. Registry fingerprinting — observation only, no behaviour change.**
+
+Skipping the configuration state is only safe when the destination server would have sent
+the client exactly the data it already holds. One different biome and a client that kept its
+old data is quietly desynced from the world it is now standing in.
+
+So the gate ships before the change it gates. Every configuration round is hashed
+(`RegistryFingerprint`, SHA-256 over the `RegistrySyncPacket` payloads) and compared against
+what the client already had. Nothing is skipped yet; the result goes to the log:
+
+```
+[seamless] Player -> gameshow: ELIGIBLE, registries identical (a3f9c1d2e4b60781)
+[seamless] Player -> hideandseek: not eligible, registries differ (a3f9... -> 7b12...)
+```
+
+That answers the question the real change depends on: how often do two of our servers
+actually tell a client the same thing? At the time of writing our own servers run different
+Minecraft versions — lobby on 26.2, the others on 1.21.11 — so the honest expectation is
+"rarely, for now".
+
+*Known gap:* tags are not fingerprinted. `TagsUpdatePacket` arrives decoded into a map rather
+than as a hashable payload, so covering it means editing an upstream packet class, which this
+stage does not justify. Two servers with matching registries but differing tags would be
+reported as eligible. **Tags must be in the fingerprint before this ever decides a real
+switch.**
+
+**2. Skipping the configuration state — not written yet.**
+
+Keep the client in PLAY, let the proxy answer the backend's configuration handshake itself,
+and fall back to a full reconfigure when the fingerprints disagree.
+
+Flashbyte, a Velocity fork that built this feature, needed five follow-up commits for client
+desyncs while getting it right: entity-ID rewriting, registry fingerprint mode, transition
+overlay, spectator abilities. Expect the same problems and budget for them.
+
+## Building
 
 ```bash
 ./gradlew build
 ```
 
-Ergebnis: `proxy/build/libs/velocity-*-all.jar`
+Output: `proxy/build/libs/velocity-proxy-*-all.jar`
 
-### Windows: einmalig nötig
+Spotless enforces formatting and rewrites file headers to Velocity's own, including on files
+we add. That is left alone on purpose: changing `HEADER.txt` would conflict on every rebase.
 
-Velocity hat Pfade, die über das Windows-Limit von 260 Zeichen gehen. Ohne das hier bricht
-schon der Checkout ab, mit irreführender Meldung („Filename too long"):
+### Windows: needed once
+
+Velocity has paths beyond the Windows 260-character limit. Without this the checkout itself
+fails, with a misleading "Filename too long":
 
 ```bash
 git config core.longpaths true
 ```
 
-Ist im geklonten Repo lokal gesetzt, aber ein frischer Clone braucht es wieder — am besten
-global setzen.
-
-## Von Upstream aktualisieren
+## Updating from upstream
 
 ```bash
 git fetch upstream
 git merge upstream/dev/4.0.0
 ```
 
-Solange wir wenige, kleine Patches haben, ist das ein Merge ohne Konflikte. Wird es je ein
-Kampf, ist das das Signal, dass der Fork zu groß geworden ist — dann Patches rauswerfen,
-nicht durchbeißen.
+Our changes are deliberately split so this stays cheap: new code lives under
+`studio.sniffa.velocity`, where nothing upstream can conflict with it, and the edits inside
+Velocity's own files are kept to a handful of lines.
 
-Nach jedem Upstream-Update: bauen, auf `proxy-1` deployen, und **einen Serverwechsel testen**.
-Der Wechsel-Pfad ist genau der Code, den wir anfassen, und genau der, den Upstream am
-häufigsten umbaut.
+If a merge ever turns into a fight, that is the signal the fork has grown too large — drop
+patches rather than pushing through.
 
-## Lizenz
+After every upstream update: build, deploy to `proxy-1`, and **test a server switch**. The
+switch path is exactly the code we touch and exactly the code upstream rewrites most often.
 
-Velocity steht unter GPL-3.0, dieser Fork also auch. [LICENSE](LICENSE) bleibt unverändert.
-Wenn wir den Proxy an Kunden ausliefern, gehört der Quellcode dazu.
+## License
+
+Velocity is GPL-3.0, so this fork is too. [LICENSE](LICENSE) is unchanged. If we ship the
+proxy to a client, the source goes with it.

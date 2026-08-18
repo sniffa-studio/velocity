@@ -200,6 +200,10 @@ public class ConnectedPlayer implements MinecraftConnectionAssociation, Player, 
   private volatile ChatQueue chatQueue;
   private final ChatBuilderFactory chatBuilderFactory;
   private final BossBarManager bossBarManager;
+  // Fingerprint of the configuration data this client currently holds - see
+  // studio.sniffa.velocity.switching.SeamlessSwitch for what it is for. Written from the backend
+  // connection's event loop at the end of each configuration round and read on the next one.
+  private volatile @Nullable String registryFingerprint;
 
   ConnectedPlayer(VelocityServer server, GameProfile profile, MinecraftConnection connection,
                   @Nullable InetSocketAddress virtualHost, @Nullable String rawVirtualHost, boolean onlineMode,
@@ -269,6 +273,20 @@ public class ConnectedPlayer implements MinecraftConnectionAssociation, Player, 
   @Override
   public String getUsername() {
     return profile.getName();
+  }
+
+  /**
+   * The fingerprint of the configuration data this client is currently holding, or {@code null}
+   * before the first configuration round has finished.
+   *
+   * @return the fingerprint, or null
+   */
+  public @Nullable String getRegistryFingerprint() {
+    return registryFingerprint;
+  }
+
+  public void setRegistryFingerprint(@Nullable String registryFingerprint) {
+    this.registryFingerprint = registryFingerprint;
   }
 
   @Override

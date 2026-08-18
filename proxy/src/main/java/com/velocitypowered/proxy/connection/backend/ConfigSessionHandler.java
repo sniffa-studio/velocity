@@ -66,6 +66,8 @@ import java.util.concurrent.CompletableFuture;
 import net.kyori.adventure.key.Key;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import studio.sniffa.velocity.switching.RegistryFingerprint;
+import studio.sniffa.velocity.switching.SeamlessSwitch;
 
 /**
  * A special session handler that catches "last minute" disconnects. This version is to accommodate
@@ -83,6 +85,10 @@ public class ConfigSessionHandler implements MinecraftSessionHandler {
   private ResourcePackInfo resourcePackToApply;
 
   private State state;
+
+  // Hashes the configuration data this server sends, so the next switch can tell whether the round
+  // was a no-op - see studio.sniffa.velocity.switching.SeamlessSwitch.
+  private final RegistryFingerprint registryFingerprint = new RegistryFingerprint();
 
   /**
    * Creates the new transition handler.
@@ -235,6 +241,14 @@ public class ConfigSessionHandler implements MinecraftSessionHandler {
   public boolean handle(FinishedUpdatePacket packet) {
     final MinecraftConnection smc = serverConn.ensureConnected();
     final ConnectedPlayer player = serverConn.getPlayer();
+
+    // The configuration round is over, so the fingerprint is complete. Compare it against what the
+    // client was already holding before overwriting it - that comparison is the whole point.
+    final String currentFingerprint = registryFingerprint.finish();
+    SeamlessSwitch.report(player.getUsername(), serverConn.getServerInfo().getName(),
+        player.getRegistryFingerprint(), currentFingerprint);
+    player.setRegistryFingerprint(currentFingerprint);
+
     final ClientConfigSessionHandler configHandler = (ClientConfigSessionHandler) player.getConnection().getActiveSessionHandler();
 
     smc.getChannel().pipeline().get(MinecraftVarintFrameDecoder.class).setState(StateRegistry.PLAY);
@@ -306,6 +320,7 @@ public class ConfigSessionHandler implements MinecraftSessionHandler {
 
   @Override
   public boolean handle(RegistrySyncPacket packet) {
+    registryFingerprint.record(packet.content());
     serverConn.getPlayer().getConnection().write(packet.retain());
     return true;
   }
