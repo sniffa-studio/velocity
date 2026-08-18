@@ -97,6 +97,7 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.checkerframework.checker.nullness.qual.Nullable;
+import studio.sniffa.velocity.switching.SwitchObservation;
 
 /**
  * Handles communication with the connected Minecraft client. This is effectively the primary nerve
@@ -609,6 +610,10 @@ public class ClientPlaySessionHandler implements MinecraftSessionHandler {
   public CompletableFuture<Void> doSwitch() {
     final VelocityServerConnection existingConnection = player.getConnectedServer();
 
+    // From here until the player is back in a world is exactly the pause they see as "Loading
+    // terrain". Start the clock at the top so nothing in between is left out of the measurement.
+    player.setSwitchObservation(new SwitchObservation(player.getUsername()));
+
     if (existingConnection != null) {
       // Shut down the existing server connection.
       player.setConnectedServer(null);
@@ -709,6 +714,14 @@ public class ClientPlaySessionHandler implements MinecraftSessionHandler {
     player.getConnection().flush();
     serverMc.flush();
     destination.completeJoin();
+
+    // The player is in the world again, so the pause is over. Nothing beyond this point is part of
+    // what they waited for.
+    final SwitchObservation observation = player.getSwitchObservation();
+    if (observation != null) {
+      observation.finished();
+      player.setSwitchObservation(null);
+    }
   }
 
   private void doFastClientServerSwitch(JoinGamePacket joinGame) {

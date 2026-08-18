@@ -47,25 +47,29 @@ already allows it. If it does, it belongs in `sniffa-proxy`.
 
 ### Patches
 
-**1. Registry fingerprinting — observation only, no behaviour change.**
+**1. Switch observation — measurement only, no behaviour change.**
 
-Skipping the configuration state is only safe when the destination server would have sent
-the client exactly the data it already holds. One different biome and a client that kept its
-old data is quietly desynced from the world it is now standing in.
+Two questions have to be answered before the real change is worth writing, and neither can be
+answered from a plugin. How long is the pause actually? And could it have been skipped?
 
-So the gate ships before the change it gates. Every configuration round is hashed
-(`RegistryFingerprint`, SHA-256 over the `RegistrySyncPacket` payloads) and compared against
-what the client already had. Nothing is skipped yet; the result goes to the log:
+`SwitchObservation` times a switch from the moment the client is told to reconfigure until it
+is back in a world — exactly the stretch the player stares at. `RegistryFingerprint` hashes
+what each server sends during configuration (SHA-256 over the `RegistrySyncPacket` payloads)
+so the two can be compared: identical data means the round was a no-op and could have been
+skipped, different data means it could not. One line per switch:
 
 ```
-[seamless] Player -> gameshow: ELIGIBLE, registries identical (a3f9c1d2e4b60781)
-[seamless] Player -> hideandseek: not eligible, registries differ (a3f9... -> 7b12...)
+[switch] Player -> gameshow: 412ms total (380ms configuring, 32ms joining), SKIPPABLE, registries identical (a3f9c1d2e4b60781)
+[switch] Player -> hideandseek: 455ms total (410ms configuring, 45ms joining), not skippable, registries differ (a3f9... -> 7b12...)
 ```
 
-That answers the question the real change depends on: how often do two of our servers
-actually tell a client the same thing? At the time of writing our own servers run different
-Minecraft versions — lobby on 26.2, the others on 1.21.11 — so the honest expectation is
-"rarely, for now".
+If the configuring phase turns out to be a rounding error, this fork is aimed at the wrong
+thing and we find that out for the price of two timestamps. If it dominates, the split says
+exactly how much is on the table.
+
+At the time of writing our own servers run different Minecraft versions — lobby on 26.2, the
+others on 1.21.11 — so the honest expectation for "skippable" is "rarely, for now". Aligning
+the versions is probably worth more than the patch.
 
 *Known gap:* tags are not fingerprinted. `TagsUpdatePacket` arrives decoded into a map rather
 than as a hashable payload, so covering it means editing an upstream packet class, which this

@@ -142,6 +142,7 @@ import org.checkerframework.checker.nullness.qual.MonotonicNonNull;
 import org.checkerframework.checker.nullness.qual.NonNull;
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.jetbrains.annotations.NotNull;
+import studio.sniffa.velocity.switching.SwitchObservation;
 
 /**
  * Represents a player that is connected to the proxy.
@@ -201,9 +202,12 @@ public class ConnectedPlayer implements MinecraftConnectionAssociation, Player, 
   private final ChatBuilderFactory chatBuilderFactory;
   private final BossBarManager bossBarManager;
   // Fingerprint of the configuration data this client currently holds - see
-  // studio.sniffa.velocity.switching.SeamlessSwitch for what it is for. Written from the backend
+  // studio.sniffa.velocity.switching.SwitchObservation for what it is for. Written from the backend
   // connection's event loop at the end of each configuration round and read on the next one.
   private volatile @Nullable String registryFingerprint;
+  // The switch currently in flight, if any. Started on the client's event loop and finished there
+  // too, but marked from the backend connection's, hence volatile.
+  private volatile @Nullable SwitchObservation switchObservation;
 
   ConnectedPlayer(VelocityServer server, GameProfile profile, MinecraftConnection connection,
                   @Nullable InetSocketAddress virtualHost, @Nullable String rawVirtualHost, boolean onlineMode,
@@ -287,6 +291,20 @@ public class ConnectedPlayer implements MinecraftConnectionAssociation, Player, 
 
   public void setRegistryFingerprint(@Nullable String registryFingerprint) {
     this.registryFingerprint = registryFingerprint;
+  }
+
+  /**
+   * The switch this player is currently in the middle of, or {@code null} when they are not
+   * switching. See {@link SwitchObservation}.
+   *
+   * @return the observation, or null
+   */
+  public @Nullable SwitchObservation getSwitchObservation() {
+    return switchObservation;
+  }
+
+  public void setSwitchObservation(@Nullable SwitchObservation switchObservation) {
+    this.switchObservation = switchObservation;
   }
 
   @Override

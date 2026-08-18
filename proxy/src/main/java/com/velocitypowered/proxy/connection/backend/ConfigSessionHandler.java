@@ -67,7 +67,7 @@ import net.kyori.adventure.key.Key;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import studio.sniffa.velocity.switching.RegistryFingerprint;
-import studio.sniffa.velocity.switching.SeamlessSwitch;
+import studio.sniffa.velocity.switching.SwitchObservation;
 
 /**
  * A special session handler that catches "last minute" disconnects. This version is to accommodate
@@ -87,7 +87,7 @@ public class ConfigSessionHandler implements MinecraftSessionHandler {
   private State state;
 
   // Hashes the configuration data this server sends, so the next switch can tell whether the round
-  // was a no-op - see studio.sniffa.velocity.switching.SeamlessSwitch.
+  // was a no-op - see studio.sniffa.velocity.switching.SwitchObservation.
   private final RegistryFingerprint registryFingerprint = new RegistryFingerprint();
 
   /**
@@ -242,11 +242,15 @@ public class ConfigSessionHandler implements MinecraftSessionHandler {
     final MinecraftConnection smc = serverConn.ensureConnected();
     final ConnectedPlayer player = serverConn.getPlayer();
 
-    // The configuration round is over, so the fingerprint is complete. Compare it against what the
-    // client was already holding before overwriting it - that comparison is the whole point.
+    // The configuration round is over, so the fingerprint is complete. Hand the comparison to the
+    // switch that is in flight before overwriting what the client holds - on a first join there is
+    // no switch, and nothing to compare against either.
     final String currentFingerprint = registryFingerprint.finish();
-    SeamlessSwitch.report(player.getUsername(), serverConn.getServerInfo().getName(),
-        player.getRegistryFingerprint(), currentFingerprint);
+    final SwitchObservation observation = player.getSwitchObservation();
+    if (observation != null) {
+      observation.configurationFinished(serverConn.getServerInfo().getName(),
+          player.getRegistryFingerprint(), currentFingerprint);
+    }
     player.setRegistryFingerprint(currentFingerprint);
 
     final ClientConfigSessionHandler configHandler = (ClientConfigSessionHandler) player.getConnection().getActiveSessionHandler();
