@@ -1,42 +1,89 @@
-# Velocity
+# sniffa-velocity
 
-[![Build Status](https://img.shields.io/github/actions/workflow/status/PaperMC/Velocity/gradle.yml)](https://papermc.io/downloads/velocity)
-[![Join our Discord](https://img.shields.io/discord/289587909051416579.svg?logo=discord&label=)](https://discord.gg/papermc)
+Ein Fork von [PaperMC/Velocity](https://github.com/PaperMC/Velocity) für die Sniffa-Studio-Infrastruktur.
 
-A Minecraft server proxy with unparalleled server support, scalability,
-and flexibility.
+Die Original-README von Velocity liegt als [UPSTREAM-README.md](UPSTREAM-README.md) daneben.
 
-Velocity is licensed under the GPLv3 license.
+## Warum ein Fork
 
-## Goals
+Genau ein Grund, und der ist konkret: **nahtloser Serverwechsel**.
 
-* A codebase that is easy to dive into and consistently follows best practices
-  for Java projects as much as reasonably possible.
-* High performance: handle thousands of players on one proxy.
-* A new, refreshing API built from the ground up to be flexible and powerful
-  whilst avoiding design mistakes and suboptimal designs from other proxies.
-* First-class support for Paper, Sponge, Fabric and Forge. (Other implementations
-  may work, but we make every endeavor to support these server implementations
-  specifically.)
-  
-## Building
+Ab Minecraft 1.20.2 schickt Velocity den Client bei jedem Serverwechsel durch den
+Configuration-State. `ClientPlaySessionHandler` sagt selbst, warum das weh tut:
 
-Velocity is built with [Gradle](https://gradle.org). We recommend using the
-wrapper script (`./gradlew`) as our CI builds using it.
+```java
+// Config state clears everything in the client. No need to clear later.
+```
 
-It is sufficient to run `./gradlew build` to run the full build cycle.
+Der Client leert alles und zeigt „Loading terrain". Zwischen Lobby, Gameshow und Hide & Seek
+sieht der Spieler das mehrfach pro Runde.
 
-## Running
+Der schnelle Pfad existiert in Velocity noch (`doFastClientServerSwitch` — JoinGame + Respawn,
+ohne Entity-ID-Rewrites), wird für 1.20.2+ aber nicht mehr benutzt.
 
-Once you've built Velocity, you can copy and run the `-all` JAR from
-`proxy/build/libs`. Velocity will generate a default configuration file
-and you can configure it from there.
+**Warum das kein Plugin sein kann:** Der einzige API-Haken an dieser Stelle ist
+`PlayerEnterConfigurationEvent`, und der ist ein nacktes Record — nicht `Cancellable`, kein
+Rückgabewert. Ein Plugin darf zuschauen, nicht eingreifen.
 
-Alternatively, you can get the proxy JAR from the [downloads](https://papermc.io/downloads/velocity)
-page.
+Alles andere, was wir am Proxy brauchen — Zugangskontrolle, Server-Registry, MOTD, Commands —
+liegt in `sniffa-proxy` als normales Plugin und bleibt dort.
 
-# Localisation
+## Die Regel
 
-Translations are handled using [Crowdin](https://papermc-io.crowdin.com/velocity).
-If you want to translate a language not available on Crowdin,
-you might want to ask in the [Discord](https://discord.gg/papermc) about it.
+> **Was ein Plugin sein kann, wird ein Plugin.**
+
+Jeder Patch hier kostet bei jeder Velocity-Version Rebase-Zeit. Der Fork bleibt nur wartbar,
+solange er klein bleibt. Wenn du überlegst, etwas hier reinzuschreiben: prüfe erst, ob die
+Velocity-API es hergibt. Tut sie es, gehört es nach `sniffa-proxy`.
+
+## Stand
+
+| | |
+|---|---|
+| Basiert auf | `upstream/dev/4.0.0` |
+| Upstream-Basis | Tag `upstream-base` |
+| Eigene Patches | *noch keine* |
+| Lizenz | GPL-3.0 (von Velocity geerbt, bleibt) |
+
+Solange „eigene Patches" leer ist, ist dieser Build byte-nah an offiziellem Velocity. Das ist
+Absicht: erst läuft der Fork unverändert in Produktion, dann kommt der erste Patch.
+
+## Bauen
+
+```bash
+./gradlew build
+```
+
+Ergebnis: `proxy/build/libs/velocity-*-all.jar`
+
+### Windows: einmalig nötig
+
+Velocity hat Pfade, die über das Windows-Limit von 260 Zeichen gehen. Ohne das hier bricht
+schon der Checkout ab, mit irreführender Meldung („Filename too long"):
+
+```bash
+git config core.longpaths true
+```
+
+Ist im geklonten Repo lokal gesetzt, aber ein frischer Clone braucht es wieder — am besten
+global setzen.
+
+## Von Upstream aktualisieren
+
+```bash
+git fetch upstream
+git merge upstream/dev/4.0.0
+```
+
+Solange wir wenige, kleine Patches haben, ist das ein Merge ohne Konflikte. Wird es je ein
+Kampf, ist das das Signal, dass der Fork zu groß geworden ist — dann Patches rauswerfen,
+nicht durchbeißen.
+
+Nach jedem Upstream-Update: bauen, auf `proxy-1` deployen, und **einen Serverwechsel testen**.
+Der Wechsel-Pfad ist genau der Code, den wir anfassen, und genau der, den Upstream am
+häufigsten umbaut.
+
+## Lizenz
+
+Velocity steht unter GPL-3.0, dieser Fork also auch. [LICENSE](LICENSE) bleibt unverändert.
+Wenn wir den Proxy an Kunden ausliefern, gehört der Quellcode dazu.
