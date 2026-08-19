@@ -111,6 +111,51 @@ fails, with a misleading "Filename too long":
 git config core.longpaths true
 ```
 
+## Deploying
+
+The jar goes to `/srv/velocity/sniffa-velocity.jar` on the server
+(`root@your-server`, key `~/.ssh/your_key`), and the container is recreated:
+
+```bash
+scp -i ~/.ssh/your_key proxy/build/libs/velocity-proxy-*-all.jar \
+  root@your-server:/srv/velocity/sniffa-velocity.jar
+ssh -i ~/.ssh/your_key root@your-server 'docker restart proxy-1'
+```
+
+**The container must name the jar explicitly, and for a while it did not.** It ran
+`itzg/mc-proxy` with `TYPE=VELOCITY VERSION=LATEST`, which downloads upstream Velocity on
+every start. This fork ran anyway — but only because somebody had copied it over the exact
+filename the image expected. The next upstream build would have replaced it silently, and the
+only symptom would have been `/perf` doing nothing.
+
+The container is created like this. Note it is **not** compose-managed, so this block is the
+only place the configuration is written down:
+
+```bash
+docker run -d --name proxy-1 \
+  --network backend --restart unless-stopped --memory 2147483648 \
+  -p 25565:25577 \
+  -v /srv/velocity:/server \
+  -e TYPE=CUSTOM \
+  -e CUSTOM_FAMILY=velocity \
+  -e BUNGEE_JAR_FILE=/server/sniffa-velocity.jar \
+  -e RCON_PORT=25575 -e MEMORY=512m \
+  itzg/mc-proxy
+```
+
+Three things about that image cost an hour between them:
+
+- **The data directory is `/server`, not `/data`.** That is the proxy image; the server image
+  uses `/data`, and every example you find online is for the server image.
+- **`CUSTOM_SERVER` is the wrong variable.** It belongs to the server image too. This one wants
+  `BUNGEE_JAR_FILE`, and `CUSTOM_FAMILY=velocity` so it fetches Velocity's config defaults
+  rather than BungeeCord's — the whole proxy image runs off `run-bungeecord.sh` whatever the
+  type is.
+- **`.results.env` in the data directory is sticky.** The start script *sources* it, so a
+  `TYPE` left over from a previous run silently overrides the environment variable you just
+  set. Delete it when changing type, or the container will keep resolving the old one and the
+  log will cheerfully report a type nobody asked for.
+
 ## Updating from upstream
 
 ```bash
