@@ -66,25 +66,97 @@ public final class SwitchStatistics {
   }
 
   /**
-   * Renders one line per series, worst median first.
+   * What has been measured, as figures rather than as sentences.
    *
-   * <p>Sorted that way because the list is read to find out what to fix, and the thing to fix is
-   * almost always at the top.
+   * <p><b>This is the proxy's half of a conversation it could not previously have.</b> The
+   * measurements were only ever rendered into a command's output, which meant the one thing that
+   * knows how long players actually wait could tell nobody but whoever happened to type {@code
+   * /perf}. A plugin can read this and put it wherever it belongs — the backend, the dashboard, a
+   * warning in Discord when a server slows down — and none of that has to live in the proxy.
    *
-   * @return the rendered lines, or an empty list if nothing has been measured yet
+   * <p>Public and a record on purpose: it is an interface for other people's code. Everything else
+   * here is free to change, this is not.
+   *
+   * <p>Sorted worst median first, because whoever reads it is looking for what to fix.
+   *
+   * @return one entry per server and kind, or an empty list if nothing has been measured yet
    */
-  public List<String> render() {
+  public List<Sample> snapshot() {
     final List<Map.Entry<String, Series>> entries = new ArrayList<>(series.entrySet());
     entries.sort(Comparator.comparingLong((Map.Entry<String, Series> e) -> e.getValue().median())
         .reversed());
 
-    final List<String> lines = new ArrayList<>(entries.size());
+    final List<Sample> samples = new ArrayList<>(entries.size());
     for (Map.Entry<String, Series> entry : entries) {
       final Series s = entry.getValue();
+      // The key is "kind server" - split rather than stored twice, so the two can never disagree.
+      final int space = entry.getKey().indexOf(' ');
+      samples.add(new Sample(
+          entry.getKey().substring(space + 1),
+          entry.getKey().substring(0, space),
+          s.count(),
+          s.median(),
+          s.worst(),
+          s.phaseMedians()
+      ));
+    }
+    return samples;
+  }
+
+  /**
+   * One server's recent history, in figures.
+   *
+   * @param server       which server was being joined or switched to
+   * @param kind         {@code login} or {@code switch} — see {@link SwitchObservation.Kind} for why
+   *                     the two are never averaged together
+   * @param samples      how many waits this is drawn from, at most {@value #WINDOW}
+   * @param medianMillis the middle wait. Median rather than mean: these numbers have a long tail and
+   *                     one player on a bad connection pulls a mean somewhere nobody lives.
+   * @param worstMillis  the longest wait seen, which is the one somebody complained about
+   * @param phaseMillis  the median of each named phase, in the order they happen
+   */
+  public record Sample(String server, String kind, int samples, long medianMillis, long worstMillis,
+                       Map<String, Long> phaseMillis) {
+  }
+
+  /**
+   * Renders one line per series, worst median first.
+   *
+   * <p>Built from {@link #snapshot()} rather than from the series directly, so the command and
+   * anything reading the figures can never disagree about what was measured.
+   *
+   * @return the rendered lines, or an empty list if nothing has been measured yet
+   */
+  public List<String> render() {
+    final List<Sample> samples = snapshot();
+    final List<String> lines = new ArrayList<>(samples.size());
+    for (Sample sample : samples) {
       lines.add(String.format("%-28s %4d samples   median %6s   worst %6s   %s",
-          entry.getKey(), s.count(), millis(s.median()), millis(s.worst()), s.dominantPhase()));
+          sample.kind() + " " + sample.server(), sample.samples(),
+          millis(sample.medianMillis()), millis(sample.worstMillis()), dominant(sample)));
     }
     return lines;
+  }
+
+  /**
+   * Names the phase that owns most of the median, with its share.
+   *
+   * <p>This is the line's actual payload. "3.6s" tells you something is slow; "configuring 91%"
+   * tells you where to look, which is the difference between a number and a lead.
+   */
+  private static String dominant(Sample sample) {
+    if (sample.medianMillis() <= 0) {
+      return "";
+    }
+    String worstLabel = "";
+    long worstValue = -1;
+    for (Map.Entry<String, Long> phase : sample.phaseMillis().entrySet()) {
+      if (phase.getValue() > worstValue) {
+        worstValue = phase.getValue();
+        worstLabel = phase.getKey();
+      }
+    }
+    return worstValue <= 0 ? "" : worstLabel + " " + (worstValue * 100 / sample.medianMillis()) + "%";
   }
 
   private static String millis(long value) {
@@ -132,26 +204,19 @@ public final class SwitchStatistics {
     }
 
     /**
-     * Names the phase that owns most of the median, with its share.
+     * The middle of each phase, in the order the phases happen.
      *
-     * <p>This is the line's actual payload. "3.6s" tells you something is slow; "configuring 91%"
-     * tells you where to look, which is the difference between a number and a lead.
+     * <p>Copied out rather than handed over: the map behind this keeps growing as switches land, and
+     * whoever is reading a snapshot should be reading a moment rather than a thing that changes
+     * under them. Insertion order is preserved because the sequence is half the meaning — a reader
+     * seeing "configuring" before "joining" is being told which came first.
      */
-    synchronized String dominantPhase() {
-      final long total = medianOf(totals);
-      if (total <= 0) {
-        return "";
-      }
-      String worstLabel = "";
-      long worstValue = -1;
+    synchronized Map<String, Long> phaseMedians() {
+      final Map<String, Long> medians = new LinkedHashMap<>();
       for (Map.Entry<String, List<Long>> phase : phases.entrySet()) {
-        final long value = medianOf(phase.getValue());
-        if (value > worstValue) {
-          worstValue = value;
-          worstLabel = phase.getKey();
-        }
+        medians.put(phase.getKey(), medianOf(phase.getValue()));
       }
-      return worstValue <= 0 ? "" : worstLabel + " " + (worstValue * 100 / total) + "%";
+      return medians;
     }
 
     private static long medianOf(List<Long> values) {

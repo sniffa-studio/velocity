@@ -156,6 +156,21 @@ Three things about that image cost an hour between them:
   set. Delete it when changing type, or the container will keep resolving the old one and the
   log will cheerfully report a type nobody asked for.
 
+### The server list, and one way to break the proxy
+
+`velocity.toml` shipped with Velocity's example servers — `lobby`, `factions` and `minigames`
+on 127.0.0.1:30066-8, none of which exist. On every boot Velocity registered those three and
+`sniffa-proxy` unregistered them a second later. It now carries one entry, `lobby`, pointing at
+the real address: a static fallback that works if the backend call fails, rather than a
+placeholder that never did.
+
+**Do not delete a server from `[servers]` without checking `[forced-hosts]`.** Velocity
+validates forced hosts against the server list at startup and *refuses to boot* if one names a
+server that is gone — and because the container restarts on failure, the result is a crash loop
+with the reason buried in the third line of each attempt. That is one boot's worth of downtime
+for a config tidy-up, and it is how the example `factions.example.com` entry earns its keep as
+a trap.
+
 ## Updating from upstream
 
 ```bash
