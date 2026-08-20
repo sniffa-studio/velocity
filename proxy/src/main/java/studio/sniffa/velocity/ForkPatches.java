@@ -1,0 +1,56 @@
+/*
+ * Copyright (C) 2026 Velocity Contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+package studio.sniffa.velocity;
+
+import java.util.List;
+
+/**
+ * What this fork actually changes, listed where the changes are.
+ *
+ * <p><b>Why a hand-written list.</b> Nothing here can be derived: a patch is code in a dozen places,
+ * not a thing that registers itself, so any "automatic" version would be a naming convention nobody
+ * remembers to follow. What can be arranged is that the list sits next to the code it describes and
+ * is printed at every single boot — a README nobody opens goes stale quietly, whereas this is on the
+ * screen of anybody who starts the proxy, including whoever just added a patch and did not add a
+ * line here.
+ *
+ * <p>Only what is <em>in the build</em> belongs here. The configuration-skipping patch is planned
+ * and unwritten, and announcing it at boot would be announcing something that is not happening.
+ */
+public final class ForkPatches {
+
+  /** The upstream branch this fork diverged from - see the {@code upstream-base} tag. */
+  public static final String UPSTREAM_BASE = "upstream/dev/4.0.0";
+
+  /**
+   * One change this fork makes to Velocity.
+   *
+   * @param name what it is, in three words
+   * @param what it does, in one sentence, aimed at somebody reading a log at three in the morning
+   */
+  public record Patch(String name, String what) {
+  }
+
+  public static final List<Patch> ACTIVE = List.of(
+      new Patch("switch observation",
+          "times every server switch and says whether it could have been skipped - /perf")
+  );
+
+  private ForkPatches() {
+  }
+}

@@ -241,6 +241,9 @@ public class VelocityServer implements ProxyServer, ForwardingAudience {
   @EnsuresNonNull({"serverKeyPair", "servers", "pluginManager", "eventManager", "scheduler",
       "console", "cm", "configuration"})
   void start() {
+    // One line of ours in upstream's file, on purpose: everything the banner says lives in
+    // studio.sniffa.velocity, so a rebase has a single call to carry rather than a block of text.
+    studio.sniffa.velocity.Banner.print(getVersion().getVersion());
     logger.info("Booting up {} {}...", getVersion().getName(), getVersion().getVersion());
     console.setupStreams();
     pluginManager.registerPlugin(this.createVirtualPlugin());
