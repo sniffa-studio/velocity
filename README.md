@@ -47,6 +47,18 @@ already allows it. If it does, it belongs in `sniffa-proxy`.
 
 ### Patches
 
+**0. The boot banner — one line of upstream, no behaviour change.**
+
+`VelocityServer.start()` calls `studio.sniffa.velocity.Banner`, which prints the wordmark, the
+upstream base, and the patches below before anything else is logged. It is here mainly so that
+nobody debugs this proxy as though it were stock Velocity — a log opening with "Booting up
+Velocity" invites exactly that.
+
+The patch list it prints lives in `ForkPatches`, next to the code rather than in this file: a
+README nobody opens goes stale quietly, whereas that list is on the screen of everybody who starts
+the proxy. Keep the two in step, and if they ever disagree, `ForkPatches` is the one that was
+looked at more recently.
+
 **1. Switch observation — measurement only, no behaviour change.**
 
 Two questions have to be answered before the real change is worth writing, and neither can be
@@ -117,9 +129,13 @@ The jar goes to `/srv/velocity/sniffa-velocity.jar` on the server
 (`root@your-server`, key `~/.ssh/your_key`), and the container is recreated:
 
 ```bash
+# Stop first. Replacing the jar under a running JVM leaves its shutdown hook unable to load
+# classes it still needs, and the restart ends with a NoClassDefFoundError stack trace that looks
+# like a real fault and is not one - measured on 2026-08-20, twelve ERROR lines for nothing.
+ssh -i ~/.ssh/your_key root@your-server 'docker stop proxy-1'
 scp -i ~/.ssh/your_key proxy/build/libs/velocity-proxy-*-all.jar \
   root@your-server:/srv/velocity/sniffa-velocity.jar
-ssh -i ~/.ssh/your_key root@your-server 'docker restart proxy-1'
+ssh -i ~/.ssh/your_key root@your-server 'docker start proxy-1'
 ```
 
 **The container must name the jar explicitly, and for a while it did not.** It ran

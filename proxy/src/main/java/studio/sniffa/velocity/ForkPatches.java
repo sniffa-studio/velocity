@@ -31,6 +31,11 @@ import java.util.List;
  *
  * <p>Only what is <em>in the build</em> belongs here. The configuration-skipping patch is planned
  * and unwritten, and announcing it at boot would be announcing something that is not happening.
+ *
+ * <p>And only what <em>changes behaviour</em>. {@link Banner} is a modification to upstream too and
+ * the README counts it as rebase surface, but it does not belong in a list whose job is to tell an
+ * operator how this proxy differs from the one they know — a banner listing itself is noise, and
+ * every entry here should be something that could explain a symptom.
  */
 public final class ForkPatches {
 
