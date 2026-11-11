@@ -1,26 +1,4 @@
 #!/bin/bash
-# Seamless switching test with a real client.
-#
-#   tools/seamless-test/run.sh [off|on|all]
-#
-# Starts the proxy from this checkout with two Paper backends and a vanilla client, all in Docker
-# on a private network, makes the client switch servers by typing /server, and checks the proxy
-# log. "off" runs with the feature switched off, "on" with it on, followed by a forced mismatch
-# (a datapack adds a tag on s2 after the proxy has remembered s2). "all" runs both.
-#
-# Everything created is named seam-* and removed at the end (KEEP=1 keeps it running).
-# Results: $SEAM_WORK/results/<mode>/ (proxy.log, client.log, frames per switch, summary.txt).
-#
-# Environment:
-#   SEAM_WORK      work directory (default: <repo>/.seamless-work)
-#   SEAM_GRADLE    Gradle home used for the build (default: $SEAM_WORK/gradle-home)
-#   SEED_ASSETS    an existing Minecraft assets directory to copy assets from instead of downloading
-#   SKIP_BUILD=1   use the jar already in proxy/build/libs
-#   MC_VERSION     client version (default 26.2)
-#   VIA=1          put ViaVersion and ViaBackwards on the proxy, e.g. with MC_VERSION=1.21.11.
-#                  ViaBackwards 5.12.2 rewrites the timeline registry differently for each backend,
-#                  so with it the switches are usually "not skippable"; the run then only checks
-#                  that every switch completes and the client stays connected.
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -160,7 +138,6 @@ shot() { docker exec -e DISPLAY=:99 seam-client import -window root "/shot/$1.pn
 
 switch_lines() { docker logs seam-proxy 2>&1 | grep -c "\[switch\] $PLAYER -> " || true; }
 
-# Types /server <target> and records frames until the proxy logs the finished switch.
 switch_to() {
   local target=$1 label=$2 before
   before=$(switch_lines)

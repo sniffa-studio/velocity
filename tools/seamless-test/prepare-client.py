@@ -1,11 +1,4 @@
 #!/usr/bin/env python3
-"""Downloads a vanilla Minecraft client (jar, libraries, assets) from Mojang into a directory.
-
-Usage: prepare-client.py <version> <target-dir> [seed-assets-dir]
-
-The seed directory, if given, is an existing assets dir (with objects/) whose files are
-hard-linked or copied instead of downloaded.
-"""
 import concurrent.futures
 import hashlib
 import json
@@ -58,6 +51,8 @@ def allowed(rules):
 
 
 def main():
+    if len(sys.argv) < 3:
+        sys.exit("usage: prepare-client.py <version> <target-dir> [assets-dir-to-copy-from]")
     version, target = sys.argv[1], os.path.abspath(sys.argv[2])
     seed = sys.argv[3] if len(sys.argv) > 3 else None
     os.makedirs(target, exist_ok=True)

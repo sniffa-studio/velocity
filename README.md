@@ -36,5 +36,28 @@ then logged as `seamless fallback (<reason>), ...`. The player is never kicked f
 Only clients whose packet ids the proxy knows switch seamlessly: 1.21.11 and 26.2 (see
 `ClientResidue`). Other versions switch as before.
 
-`tools/seamless-test/run.sh` tests it end to end with a real client in Docker; see the comment at
-its top.
+### Testing it with a real client
+
+`tools/seamless-test/run.sh [off|on|all]` starts the proxy from the checkout with two Paper 26.2
+backends (`seam-s1`, `seam-s2`) and a vanilla client (image `sniffa-mcshot:26`), all in Docker on
+the private network `seam-net`. The client switches servers by typing `/server`; the script records
+30 frames per switch and checks the `[switch]` lines in the proxy log. `off` runs with the feature
+off, `on` with it on, then adds a datapack tag on s2 behind the proxy's back to force the fallback.
+`all` runs both. Everything is named `seam-*` and removed at the end (`KEEP=1` keeps it).
+
+Results land in `$SEAM_WORK/results/<client version>-<mode>/`: `summary.txt`, `proxy.log`,
+`client.log` and one directory of frames per switch.
+
+| Variable | Meaning |
+|---|---|
+| `SEAM_WORK` | work directory, default `.seamless-work` in the repo |
+| `SEAM_GRADLE` | Gradle home for the build, default `$SEAM_WORK/gradle-home` |
+| `SEED_ASSETS` | an existing Minecraft `assets` directory to copy from instead of downloading |
+| `SKIP_BUILD=1` | use the jar already in `proxy/build/libs` |
+| `MC_VERSION` | client version, default `26.2` |
+| `VIA=1` | put ViaVersion and ViaBackwards 5.12.2 on the proxy, for `MC_VERSION=1.21.11` |
+
+With `VIA=1` the switches are usually "not skippable": ViaBackwards 5.12.2 rewrites the 26.2
+`timeline` registry differently for each backend, so 1.21.11 clients keep switching through the
+configuration state. The run then only checks that every switch completes and the client stays
+connected.
