@@ -139,18 +139,6 @@ public final class SeamlessSwitch {
         QUIT_GAP_MILLIS);
   }
 
-  /**
-   * What the decision looks at, gathered so it can be tested without a connection.
-   *
-   * @param client the client's protocol version
-   * @param backend the backend connection's protocol version
-   * @param clientInPlay whether the client is in the play state with the play handler
-   * @param connected whether the player is on a server now
-   * @param knownPacksAnswered whether the client's known packs answer is known
-   * @param signedChat whether the player may use signed chat
-   * @param holding the fingerprint of what the client holds
-   * @param remembered the fingerprint the destination sent last time
-   */
   record Candidate(ProtocolVersion client, ProtocolVersion backend, boolean clientInPlay,
       boolean connected, boolean knownPacksAnswered, boolean signedChat,
       @Nullable String holding, @Nullable String remembered) {
