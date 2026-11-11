@@ -46,13 +46,13 @@ import java.nio.charset.StandardCharsets;
 public final class Banner {
 
   /** Sniffa green, from the same palette the network's in-game text uses. */
-  private static final String GREEN = "\u001B[38;2;46;139;87m";
+  static final String GREEN = "\u001B[38;2;46;139;87m";
   /** The brighter green, for the wordmark itself. */
-  private static final String BRIGHT = "\u001B[38;2;78;196;113m";
+  static final String BRIGHT = "\u001B[38;2;78;196;113m";
   /** The quiet grey - deliberately not #555555, which is unreadable on a dark background. */
-  private static final String QUIET = "\u001B[38;2;139;156;146m";
-  private static final String WHITE = "\u001B[38;2;255;255;255m";
-  private static final String RESET = "\u001B[0m";
+  static final String QUIET = "\u001B[38;2;139;156;146m";
+  static final String WHITE = "\u001B[38;2;255;255;255m";
+  static final String RESET = "\u001B[0m";
 
   private static final String[] WORDMARK = {
       "██████ ███    ██ ██ ███████ ███████  █████ ",
@@ -73,7 +73,7 @@ public final class Banner {
    *     would make this fork harder to support rather than easier
    */
   public static void print(String velocityVersion) {
-    boolean colour = !"plain".equalsIgnoreCase(System.getProperty("sniffa.banner", ""));
+    boolean colour = colour();
 
     StringBuilder out = new StringBuilder("\n");
     for (String row : WORDMARK) {
@@ -104,12 +104,20 @@ public final class Banner {
     // decided the platform charset was. A container with no LANG set decides that is ASCII, and
     // every one of those characters becomes a question mark - a banner that renders beautifully in
     // a test and is a wall of noise in production, which is the worst version of a thing like this.
+    write(out);
+  }
+
+  static boolean colour() {
+    return !"plain".equalsIgnoreCase(System.getProperty("sniffa.banner", ""));
+  }
+
+  static void write(CharSequence text) {
     PrintStream utf8 = new PrintStream(new FileOutputStream(FileDescriptor.out), true, StandardCharsets.UTF_8);
-    utf8.print(out);
+    utf8.print(text);
     utf8.flush();
   }
 
-  private static String paint(boolean colour, String code, String text) {
+  static String paint(boolean colour, String code, String text) {
     return colour ? code + text + RESET : text;
   }
 }
