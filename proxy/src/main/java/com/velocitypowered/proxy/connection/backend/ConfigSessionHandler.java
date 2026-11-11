@@ -249,13 +249,17 @@ public class ConfigSessionHandler implements MinecraftSessionHandler {
     final String currentFingerprint = registryFingerprint.finish();
     final SwitchObservation observation = player.getSwitchObservation();
     final java.util.Map<String, String> currentParts = registryFingerprint.parts();
+    final String serverName = serverConn.getServerInfo().getName();
+    studio.sniffa.velocity.switching.TagSnapshots.remember(serverName, registryFingerprint.tagContent());
     if (observation != null) {
       observation.partsCompared(player.getRegistryParts(), currentParts);
+      observation.tagsCompared(player.getLastConfiguredServer(), serverName);
       observation.configurationFinished(serverConn.getServerInfo().getName(),
           player.getRegistryFingerprint(), currentFingerprint);
     }
     player.setRegistryFingerprint(currentFingerprint);
     player.setRegistryParts(currentParts);
+    player.setLastConfiguredServer(serverName);
 
     final ClientConfigSessionHandler configHandler = (ClientConfigSessionHandler) player.getConnection().getActiveSessionHandler();
 

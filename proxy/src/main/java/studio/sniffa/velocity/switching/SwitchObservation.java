@@ -73,6 +73,7 @@ public final class SwitchObservation {
   private String previousFingerprint;
   private String currentFingerprint;
   private List<String> differingParts = List.of();
+  private List<String> tagDetails = List.of();
   private boolean reported;
 
   private record Mark(String label, long nanos) {
@@ -126,6 +127,10 @@ public final class SwitchObservation {
 
   public void partsCompared(Map<String, String> previous, Map<String, String> current) {
     differingParts = differing(previous, current);
+  }
+
+  public void tagsCompared(String fromServer, String toServer) {
+    tagDetails = TagSnapshots.explain(fromServer, toServer, differingParts);
   }
 
   private static List<String> differing(Map<String, String> previous, Map<String, String> current) {
@@ -252,7 +257,8 @@ public final class SwitchObservation {
     final int shown = Math.min(8, differingParts.size());
     final String listed = String.join(", ", differingParts.subList(0, shown));
     final int more = differingParts.size() - shown;
-    return " in " + listed + (more > 0 ? " and " + more + " more" : "");
+    final String details = tagDetails.isEmpty() ? "" : " — " + String.join("; ", tagDetails);
+    return " in " + listed + (more > 0 ? " and " + more + " more" : "") + details;
   }
 
   private static long millisSince(long fromNanos) {

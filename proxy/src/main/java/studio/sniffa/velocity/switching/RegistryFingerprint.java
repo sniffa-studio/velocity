@@ -68,6 +68,7 @@ public final class RegistryFingerprint {
 
   private final MessageDigest digest;
   private final Map<String, MessageDigest> parts = new TreeMap<>();
+  private final Map<String, Map<String, int[]>> tagContent = new TreeMap<>();
   private boolean anythingRecorded;
   private String result;
 
@@ -146,13 +147,15 @@ public final class RegistryFingerprint {
     final ByteBuf buf = Unpooled.buffer();
     try {
       packet.encode(buf, ProtocolUtils.Direction.CLIENTBOUND, protocolVersion);
-      final Map<String, byte[]> canonical = canonicalTags(buf.duplicate());
-      if (canonical == null) {
+      final Map<String, Map<String, int[]>> content = readTags(buf.duplicate());
+      if (content == null) {
         record(buf);
         part("tags ?").update(buf.duplicate().nioBuffer());
         return;
       }
-      canonical.forEach((registry, bytes) -> {
+      tagContent.putAll(content);
+      content.forEach((registry, tags) -> {
+        final byte[] bytes = canonical(tags);
         digest.update(registry.getBytes(StandardCharsets.UTF_8));
         digest.update(bytes);
         part("tags " + registry).update(bytes);
@@ -163,9 +166,9 @@ public final class RegistryFingerprint {
     }
   }
 
-  static Map<String, byte[]> canonicalTags(ByteBuf buf) {
+  static Map<String, Map<String, int[]>> readTags(ByteBuf buf) {
     try {
-      final Map<String, byte[]> out = new TreeMap<>();
+      final Map<String, Map<String, int[]>> out = new TreeMap<>();
       final int registries = ProtocolUtils.readVarInt(buf);
       for (int i = 0; i < registries; i++) {
         final String registry = ProtocolUtils.readString(buf);
@@ -177,21 +180,33 @@ public final class RegistryFingerprint {
           Arrays.sort(members);
           tags.put(name, members);
         }
-        final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        final DataOutputStream data = new DataOutputStream(bytes);
-        for (Map.Entry<String, int[]> tag : tags.entrySet()) {
-          data.writeUTF(tag.getKey());
-          data.writeInt(tag.getValue().length);
-          for (int member : tag.getValue()) {
-            data.writeInt(member);
-          }
-        }
-        out.put(registry, bytes.toByteArray());
+        out.put(registry, tags);
       }
       return out;
-    } catch (IOException | RuntimeException unreadable) {
+    } catch (RuntimeException unreadable) {
       return null;
     }
+  }
+
+  private static byte[] canonical(Map<String, int[]> tags) {
+    final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+    final DataOutputStream data = new DataOutputStream(bytes);
+    try {
+      for (Map.Entry<String, int[]> tag : tags.entrySet()) {
+        data.writeUTF(tag.getKey());
+        data.writeInt(tag.getValue().length);
+        for (int member : tag.getValue()) {
+          data.writeInt(member);
+        }
+      }
+    } catch (IOException impossible) {
+      throw new IllegalStateException(impossible);
+    }
+    return bytes.toByteArray();
+  }
+
+  public Map<String, Map<String, int[]>> tagContent() {
+    return tagContent;
   }
 
   public Map<String, String> parts() {
