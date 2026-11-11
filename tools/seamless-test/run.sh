@@ -223,7 +223,8 @@ expect() {
 }
 
 still_connected() {
-  if grep -aE "\[connected player\] $PLAYER .*has disconnected" "$RESULTS/proxy.log" >/dev/null; then
+  if grep -aE "\[connected player\] $PLAYER .*has disconnected|$PLAYER .*(lost connection|kicked)" "$RESULTS/proxy.log" \
+      | grep -av "kicked from server s1: Round over" >/dev/null; then
     fail "$PLAYER was disconnected"; grep -a "$PLAYER" "$RESULTS/proxy.log" | tail -5
   else
     echo "  ok   $PLAYER stayed connected" | tee -a "$RESULTS/summary.txt"
