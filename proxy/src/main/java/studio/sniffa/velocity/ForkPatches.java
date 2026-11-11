@@ -53,7 +53,8 @@ public final class ForkPatches {
 
   public static final List<Patch> ACTIVE = List.of(
       new Patch("switch observation",
-          "times every server switch and says whether it could have been skipped - /perf")
+          "times every server switch, says whether it could have been skipped and which "
+              + "registries differ - /perf")
   );
 
   private ForkPatches() {

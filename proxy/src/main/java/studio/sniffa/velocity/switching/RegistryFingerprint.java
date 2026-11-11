@@ -25,6 +25,8 @@ import io.netty.buffer.Unpooled;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.Map;
+import java.util.TreeMap;
 
 /**
  * A hash over everything a backend server tells a client during the configuration phase that the
@@ -60,6 +62,7 @@ public final class RegistryFingerprint {
   private static final int PRINTED_LENGTH = 16;
 
   private final MessageDigest digest;
+  private final Map<String, MessageDigest> parts = new TreeMap<>();
   private boolean anythingRecorded;
   private String result;
 
@@ -123,6 +126,82 @@ public final class RegistryFingerprint {
       record(buf);
     } finally {
       buf.release();
+    }
+  }
+
+  public void recordRegistry(ByteBuf content) {
+    recordPart(content, true);
+  }
+
+  public void recordTags(MinecraftPacket packet, ProtocolVersion protocolVersion) {
+    encodeAndRecordTags(packet, protocolVersion);
+  }
+
+  private void encodeAndRecordTags(MinecraftPacket packet, ProtocolVersion protocolVersion) {
+    final ByteBuf buf = Unpooled.buffer();
+    try {
+      packet.encode(buf, ProtocolUtils.Direction.CLIENTBOUND, protocolVersion);
+      record(buf);
+      recordPart(buf, false);
+    } finally {
+      buf.release();
+    }
+  }
+
+  public Map<String, String> parts() {
+    return partHashes();
+  }
+
+  private void recordPart(ByteBuf source, boolean registry) {
+    if (source == null || !source.isReadable()) {
+      return;
+    }
+    if (registry) {
+      record(source);
+    }
+    final ByteBuf buf = source.duplicate();
+    try {
+      if (registry) {
+        part("registry " + ProtocolUtils.readString(buf)).update(source.duplicate().nioBuffer());
+        return;
+      }
+      final int registries = ProtocolUtils.readVarInt(buf);
+      for (int i = 0; i < registries; i++) {
+        final int start = buf.readerIndex();
+        final String key = ProtocolUtils.readString(buf);
+        final int tags = ProtocolUtils.readVarInt(buf);
+        for (int j = 0; j < tags; j++) {
+          ProtocolUtils.readString(buf);
+          ProtocolUtils.readVarIntArray(buf);
+        }
+        part("tags " + key).update(buf.slice(start, buf.readerIndex() - start).nioBuffer());
+      }
+    } catch (RuntimeException unreadable) {
+      part(registry ? "registry ?" : "tags ?").update(source.duplicate().nioBuffer());
+    }
+  }
+
+  private MessageDigest part(String name) {
+    return parts.computeIfAbsent(name, unused -> sha256());
+  }
+
+  private Map<String, String> partHashes() {
+    final Map<String, String> hashes = new TreeMap<>();
+    parts.forEach((name, digest) -> {
+      try {
+        hashes.put(name, HEX.formatHex(((MessageDigest) digest.clone()).digest()).substring(0, 8));
+      } catch (CloneNotSupportedException e) {
+        hashes.put(name, "?");
+      }
+    });
+    return hashes;
+  }
+
+  private static MessageDigest sha256() {
+    try {
+      return MessageDigest.getInstance("SHA-256");
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException("SHA-256 is unavailable", e);
     }
   }
 
