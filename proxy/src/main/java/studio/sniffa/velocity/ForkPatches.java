@@ -18,6 +18,7 @@
 package studio.sniffa.velocity;
 
 import java.util.List;
+import studio.sniffa.velocity.switching.SeamlessSwitch;
 
 /**
  * What this fork actually changes, listed where the changes are.
@@ -29,8 +30,8 @@ import java.util.List;
  * screen of anybody who starts the proxy, including whoever just added a patch and did not add a
  * line here.
  *
- * <p>Only what is <em>in the build</em> belongs here. The configuration-skipping patch is planned
- * and unwritten, and announcing it at boot would be announcing something that is not happening.
+ * <p>Only what is <em>in the build</em> belongs here. A patch behind a switch says whether the switch
+ * is on, so the line at boot matches what the proxy is doing.
  *
  * <p>And only what <em>changes behaviour</em>. {@link Banner} is a modification to upstream too and
  * the README counts it as rebase surface, but it does not belong in a list whose job is to tell an
@@ -54,7 +55,10 @@ public final class ForkPatches {
   public static final List<Patch> ACTIVE = List.of(
       new Patch("switch observation",
           "times every server switch, says whether it could have been skipped and which "
-              + "registries differ - /perf")
+              + "registries differ - /perf"),
+      new Patch("seamless switching",
+          (SeamlessSwitch.enabled() ? "ON" : "off, -D" + SeamlessSwitch.PROPERTY + "=true to enable")
+              + " - keeps the client in its world when the destination sends the same registries")
   );
 
   private ForkPatches() {

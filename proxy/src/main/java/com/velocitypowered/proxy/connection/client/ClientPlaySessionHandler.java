@@ -97,6 +97,7 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.checkerframework.checker.nullness.qual.Nullable;
+import studio.sniffa.velocity.switching.SeamlessSwitch;
 import studio.sniffa.velocity.switching.SwitchObservation;
 
 /**
@@ -634,6 +635,7 @@ public class ClientPlaySessionHandler implements MinecraftSessionHandler {
       }
     }
 
+    SeamlessSwitch.clientReset(player);
     player.switchToConfigState();
 
     return configSwitchFuture;
@@ -665,7 +667,9 @@ public class ClientPlaySessionHandler implements MinecraftSessionHandler {
       if (player.getConnection().getType() == ConnectionTypes.LEGACY_FORGE) {
         this.doSafeClientServerSwitch(joinGame);
       } else {
+        SeamlessSwitch.beforeFastSwitch(player);
         this.doFastClientServerSwitch(joinGame);
+        SeamlessSwitch.afterFastSwitch(player);
       }
     }
 

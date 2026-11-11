@@ -51,6 +51,7 @@ import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import studio.sniffa.velocity.switching.SeamlessSwitch;
 import studio.sniffa.velocity.switching.SwitchObservation;
 
 /**
@@ -167,10 +168,16 @@ public class LoginSessionHandler implements MinecraftSessionHandler {
       smc.setActiveSessionHandler(StateRegistry.PLAY, new TransitionSessionHandler(server, serverConn, resultFuture));
     } else {
       smc.write(new LoginAcknowledgedPacket());
-      smc.setActiveSessionHandler(StateRegistry.CONFIG, new ConfigSessionHandler(server, serverConn, resultFuture));
+      final ConfigSessionHandler configHandler = new ConfigSessionHandler(server, serverConn, resultFuture);
+      final MinecraftSessionHandler seamless = SeamlessSwitch.handlerFor(server, serverConn, configHandler,
+          () -> new TransitionSessionHandler(server, serverConn, resultFuture));
+      smc.setActiveSessionHandler(StateRegistry.CONFIG, seamless != null ? seamless : configHandler);
       ConnectedPlayer player = serverConn.getPlayer();
       if (player.getClientSettingsPacket() != null) {
         smc.write(player.getClientSettingsPacket());
+      }
+      if (seamless != null) {
+        return true;
       }
       if (player.getConnection().getActiveSessionHandler() instanceof ClientPlaySessionHandler clientPlaySessionHandler) {
         smc.setAutoReading(false);

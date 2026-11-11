@@ -211,6 +211,8 @@ public class ConnectedPlayer implements MinecraftConnectionAssociation, Player, 
   // The switch currently in flight, if any. Started on the client's event loop and finished there
   // too, but marked from the backend connection's, hence volatile.
   private volatile @Nullable SwitchObservation switchObservation;
+  private final studio.sniffa.velocity.switching.SeamlessState seamlessState =
+      new studio.sniffa.velocity.switching.SeamlessState();
 
   ConnectedPlayer(VelocityServer server, GameProfile profile, MinecraftConnection connection,
                   @Nullable InetSocketAddress virtualHost, @Nullable String rawVirtualHost, boolean onlineMode,
@@ -324,6 +326,10 @@ public class ConnectedPlayer implements MinecraftConnectionAssociation, Player, 
 
   public void setSwitchObservation(@Nullable SwitchObservation switchObservation) {
     this.switchObservation = switchObservation;
+  }
+
+  public studio.sniffa.velocity.switching.SeamlessState getSeamlessState() {
+    return seamlessState;
   }
 
   @Override
