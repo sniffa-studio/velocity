@@ -340,8 +340,13 @@ final class SeamlessConfigHandler implements MinecraftSessionHandler {
       }
       backend.setActiveSessionHandler(StateRegistry.CONFIG, regular);
       backend.setAutoReading(true);
-      replay(received, true);
-      replay(held, false);
+      try {
+        replay(received, true);
+        replay(held, false);
+      } catch (RuntimeException e) {
+        abandon();
+        throw e;
+      }
     }, backend.eventLoop()).exceptionally(ex -> {
       logger.error("Could not fall back to a configuration switch for {}", player, ex);
       player.disconnect(ConnectionMessages.INTERNAL_SERVER_CONNECTION_ERROR);

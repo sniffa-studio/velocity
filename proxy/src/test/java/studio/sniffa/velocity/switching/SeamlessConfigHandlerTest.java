@@ -24,6 +24,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -290,6 +291,25 @@ class SeamlessConfigHandlerTest {
     order.verify(regular).handleGeneric(late);
     assertEquals(0, kept.refCnt());
     assertEquals(0, late.refCnt());
+  }
+
+  @Test
+  void failedReplayReleasesWhatIsStillHeld() {
+    when(player.getRegistryFingerprint()).thenReturn("something else");
+    final SeamlessConfigHandler handler = handler(5000);
+    final RegistrySyncPacket kept = registry("minecraft:biome");
+    final RegistrySyncPacket late = registry("minecraft:late");
+    doThrow(new IllegalStateException("broken")).when(regular).handleGeneric(kept);
+
+    deliver(handler, kept);
+    deliver(handler, FinishedUpdatePacket.INSTANCE);
+    deliver(handler, late);
+    channel.runPendingTasks();
+
+    assertEquals(0, kept.refCnt());
+    assertEquals(0, late.refCnt());
+    verify(regular, never()).handleGeneric(late);
+    verify(player).disconnect(any());
   }
 
   @Test
