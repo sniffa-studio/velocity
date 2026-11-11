@@ -207,6 +207,7 @@ public class ConnectedPlayer implements MinecraftConnectionAssociation, Player, 
   // connection's event loop at the end of each configuration round and read on the next one.
   private volatile @Nullable String registryFingerprint;
   private volatile java.util.Map<String, String> registryParts = java.util.Map.of();
+  private volatile @Nullable String lastConfiguredServer;
   // The switch currently in flight, if any. Started on the client's event loop and finished there
   // too, but marked from the backend connection's, hence volatile.
   private volatile @Nullable SwitchObservation switchObservation;
@@ -301,6 +302,14 @@ public class ConnectedPlayer implements MinecraftConnectionAssociation, Player, 
 
   public void setRegistryParts(java.util.Map<String, String> registryParts) {
     this.registryParts = registryParts;
+  }
+
+  public @Nullable String getLastConfiguredServer() {
+    return lastConfiguredServer;
+  }
+
+  public void setLastConfiguredServer(@Nullable String lastConfiguredServer) {
+    this.lastConfiguredServer = lastConfiguredServer;
   }
 
   /**
