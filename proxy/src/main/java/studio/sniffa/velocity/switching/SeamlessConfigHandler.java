@@ -17,7 +17,9 @@
 
 package studio.sniffa.velocity.switching;
 
+import com.velocitypowered.api.event.player.CookieStoreEvent;
 import com.velocitypowered.api.event.player.PlayerResourcePackStatusEvent.Status;
+import com.velocitypowered.api.event.player.ServerResourcePackSendEvent;
 import com.velocitypowered.api.network.ProtocolVersion;
 import com.velocitypowered.proxy.VelocityServer;
 import com.velocitypowered.proxy.connection.MinecraftConnection;
@@ -79,6 +81,7 @@ final class SeamlessConfigHandler implements MinecraftSessionHandler {
   private final MinecraftSessionHandler regular;
   private final Supplier<MinecraftSessionHandler> transition;
   private final long timeoutMillis;
+  private final long quitGapMillis;
   private final RegistryFingerprint fingerprint = new RegistryFingerprint();
   private final List<Object> received = new ArrayList<>();
   private final List<Object> held = new ArrayList<>();
@@ -88,13 +91,14 @@ final class SeamlessConfigHandler implements MinecraftSessionHandler {
 
   SeamlessConfigHandler(VelocityServer server, VelocityServerConnection serverConn,
       MinecraftSessionHandler regular, Supplier<MinecraftSessionHandler> transition,
-      long timeoutMillis) {
+      long timeoutMillis, long quitGapMillis) {
     this.server = server;
     this.serverConn = serverConn;
     this.player = serverConn.getPlayer();
     this.regular = regular;
     this.transition = transition;
     this.timeoutMillis = timeoutMillis;
+    this.quitGapMillis = quitGapMillis;
   }
 
   private MinecraftConnection backend() {
@@ -119,6 +123,14 @@ final class SeamlessConfigHandler implements MinecraftSessionHandler {
     cancelTimeout();
   }
 
+  boolean inProgress() {
+    return !done && !fallingBack;
+  }
+
+  void previousServerLeft() {
+    fallBack("previous server left", null);
+  }
+
   @Override
   public boolean beforeHandle() {
     if (!serverConn.isActive()) {
@@ -132,6 +144,14 @@ final class SeamlessConfigHandler implements MinecraftSessionHandler {
   public void handleGeneric(MinecraftPacket packet) {
     if (fallingBack) {
       held.add(ReferenceCountUtil.retain(packet));
+      return;
+    }
+    if (done) {
+      if (packet instanceof KeepAlivePacket || packet instanceof PingIdentifyPacket) {
+        backend().write(packet);
+      } else if (packet instanceof DisconnectPacket disconnect && !disconnect.handle(regular)) {
+        regular.handleGeneric(disconnect);
+      }
       return;
     }
     if (packet instanceof RegistrySyncPacket registry) {
@@ -156,9 +176,14 @@ final class SeamlessConfigHandler implements MinecraftSessionHandler {
       } else {
         fallBack("plugin message on proxy channel " + message.getChannel(), message);
       }
+    } else if (packet instanceof ClientboundStoreCookiePacket cookie) {
+      if (server.getEventManager().hasSubscribers(CookieStoreEvent.class)) {
+        fallBack("cookie with CookieStoreEvent listeners", cookie);
+      } else {
+        keep(cookie);
+      }
     } else if (packet instanceof ClientboundServerLinksPacket
         || packet instanceof ClientboundCustomReportDetailsPacket
-        || packet instanceof ClientboundStoreCookiePacket
         || packet instanceof DialogClearPacket) {
       keep(packet);
     } else if (packet instanceof FinishedUpdatePacket finished) {
@@ -175,6 +200,9 @@ final class SeamlessConfigHandler implements MinecraftSessionHandler {
 
   @Override
   public void handleUnknown(ByteBuf buf) {
+    if (done) {
+      return;
+    }
     if (fallingBack) {
       held.add(buf.retain());
       return;
@@ -206,6 +234,10 @@ final class SeamlessConfigHandler implements MinecraftSessionHandler {
     final byte[] hash = pack.getUrl() == null ? null : pack.toServerPromptedPack().getHash();
     if (hash == null || !player.resourcePackHandler().hasPackAppliedByHash(hash)) {
       fallBack("resource pack the client does not have", pack);
+      return;
+    }
+    if (server.getEventManager().hasSubscribers(ServerResourcePackSendEvent.class)) {
+      fallBack("resource pack with ServerResourcePackSendEvent listeners", pack);
       return;
     }
     for (Status status : List.of(Status.ACCEPTED, Status.DOWNLOADED, Status.SUCCESSFUL)) {
@@ -263,8 +295,18 @@ final class SeamlessConfigHandler implements MinecraftSessionHandler {
     received.clear();
     player.getSeamlessState().deliverAfterJoin(forClient);
 
-    backend.write(FinishedUpdatePacket.INSTANCE);
-    backend.setActiveSessionHandler(StateRegistry.PLAY, transition.get());
+    final VelocityServerConnection previous = player.getConnectedServer();
+    if (previous != null) {
+      player.setConnectedServer(null);
+      previous.disconnect();
+      player.sendKeepAlive();
+    }
+    backend.eventLoop().schedule(() -> {
+      if (serverConn.isActive()) {
+        backend.write(FinishedUpdatePacket.INSTANCE);
+        backend.setActiveSessionHandler(StateRegistry.PLAY, transition.get());
+      }
+    }, quitGapMillis, TimeUnit.MILLISECONDS);
   }
 
   private void fallBack(String reason, @Nullable Object trigger) {
@@ -297,12 +339,9 @@ final class SeamlessConfigHandler implements MinecraftSessionHandler {
         return;
       }
       backend.setActiveSessionHandler(StateRegistry.CONFIG, regular);
-      if (received.stream().anyMatch(KnownPacksPacket.class::isInstance)) {
-        player.getSeamlessState().offerReplayed();
-      }
-      replay(received);
-      replay(held);
       backend.setAutoReading(true);
+      replay(received, true);
+      replay(held, false);
     }, backend.eventLoop()).exceptionally(ex -> {
       logger.error("Could not fall back to a configuration switch for {}", player, ex);
       player.disconnect(ConnectionMessages.INTERNAL_SERVER_CONNECTION_ERROR);
@@ -313,21 +352,32 @@ final class SeamlessConfigHandler implements MinecraftSessionHandler {
     }
   }
 
-  private void replay(List<Object> packets) {
+  private void replay(List<Object> packets, boolean answeredByProxy) {
     final List<Object> copy = new ArrayList<>(packets);
     packets.clear();
+    RuntimeException failure = null;
     for (Object packet : copy) {
       try {
         if (packet instanceof MinecraftPacket minecraftPacket) {
           if (!minecraftPacket.handle(regular)) {
             regular.handleGeneric(minecraftPacket);
           }
+          if (answeredByProxy && minecraftPacket instanceof KnownPacksPacket) {
+            player.getSeamlessState().offerReplayed();
+          }
         } else if (packet instanceof ByteBuf buf) {
           regular.handleUnknown(buf);
+        }
+      } catch (RuntimeException e) {
+        if (failure == null) {
+          failure = e;
         }
       } finally {
         ReferenceCountUtil.release(packet);
       }
+    }
+    if (failure != null) {
+      throw failure;
     }
   }
 

@@ -18,6 +18,7 @@
 package studio.sniffa.velocity.switching;
 
 import com.velocitypowered.api.network.ProtocolVersion;
+import com.velocitypowered.api.proxy.server.RegisteredServer;
 import com.velocitypowered.proxy.VelocityServer;
 import com.velocitypowered.proxy.connection.MinecraftConnection;
 import com.velocitypowered.proxy.connection.MinecraftSessionHandler;
@@ -27,6 +28,7 @@ import com.velocitypowered.proxy.connection.client.ConnectedPlayer;
 import com.velocitypowered.proxy.protocol.MinecraftPacket;
 import com.velocitypowered.proxy.protocol.StateRegistry;
 import com.velocitypowered.proxy.protocol.packet.BundleDelimiterPacket;
+import com.velocitypowered.proxy.protocol.packet.config.KnownPacksPacket;
 import io.netty.buffer.ByteBuf;
 import java.util.Map;
 import java.util.UUID;
@@ -41,6 +43,11 @@ import org.checkerframework.checker.nullness.qual.Nullable;
  * <p>Off unless the proxy is started with {@code -Dsniffa.seamless-switch=true} or the environment
  * variable {@code SNIFFA_SEAMLESS_SWITCH=true}. Off, none of this runs.
  *
+ * <p>Players with signed chat (online mode) are left out unless
+ * {@code -Dsniffa.seamless-switch.signed-chat=true} or {@code SNIFFA_SEAMLESS_SWITCH_SIGNED_CHAT=true}
+ * is set as well. A 26.2 client drops its chat session on JoinGame and sends a new one, but that has
+ * not been tested against a server enforcing secure profiles.
+ *
  * <p>The decision uses the fingerprint each server sent the last time anybody on the same protocol
  * version was configured there. That can be stale, so the backend's actual data is checked again
  * before the client is switched; see {@link SeamlessConfigHandler} for what happens when it does
@@ -54,7 +61,12 @@ public final class SeamlessSwitch {
   private static final boolean ENABLED = Boolean.getBoolean(PROPERTY)
       || "true".equalsIgnoreCase(System.getenv("SNIFFA_SEAMLESS_SWITCH"));
 
+  private static final boolean SIGNED_CHAT = Boolean.getBoolean(PROPERTY + ".signed-chat")
+      || "true".equalsIgnoreCase(System.getenv("SNIFFA_SEAMLESS_SWITCH_SIGNED_CHAT"));
+
   private static final long TIMEOUT_MILLIS = Long.getLong(PROPERTY + ".timeout-ms", 5000);
+
+  private static final long QUIT_GAP_MILLIS = Long.getLong(PROPERTY + ".quit-gap-ms", 150);
 
   private static final Map<String, String> LAST_FINGERPRINT = new ConcurrentHashMap<>();
 
@@ -109,22 +121,126 @@ public final class SeamlessSwitch {
     final ConnectedPlayer player = serverConn.getPlayer();
     final MinecraftConnection client = player.getConnection();
     final ProtocolVersion version = player.getProtocolVersion();
-    final String holding = player.getRegistryFingerprint();
-    final boolean eligible = version.noLessThan(ProtocolVersion.MINECRAFT_1_20_5)
-        && ClientResidue.supports(version)
-        && serverConn.ensureConnected().getProtocolVersion() == version
-        && client.getActiveSessionHandler() instanceof ClientPlaySessionHandler
-        && client.getState() == StateRegistry.PLAY
-        && player.getConnectedServer() != null
-        && player.getSeamlessState().hasAnswer()
-        && holding != null
-        && holding.equals(LAST_FINGERPRINT.get(key(serverConn.getServerInfo().getName(), version)));
-    if (!eligible) {
+    final Candidate candidate = new Candidate(version,
+        serverConn.ensureConnected().getProtocolVersion(),
+        client.getActiveSessionHandler() instanceof ClientPlaySessionHandler
+            && client.getState() == StateRegistry.PLAY,
+        player.getConnectedServer() != null,
+        player.getSeamlessState().hasAnswer(),
+        player.isOnlineMode(),
+        player.getRegistryFingerprint(),
+        LAST_FINGERPRINT.get(key(serverConn.getServerInfo().getName(), version)));
+    if (ineligible(candidate, SIGNED_CHAT) != null) {
       return null;
     }
     player.setSwitchObservation(
         new SwitchObservation(player.getUsername(), SwitchObservation.Kind.SWITCH));
-    return new SeamlessConfigHandler(server, serverConn, regular, transition, TIMEOUT_MILLIS);
+    return new SeamlessConfigHandler(server, serverConn, regular, transition, TIMEOUT_MILLIS,
+        QUIT_GAP_MILLIS);
+  }
+
+  /**
+   * What the decision looks at, gathered so it can be tested without a connection.
+   *
+   * @param client the client's protocol version
+   * @param backend the backend connection's protocol version
+   * @param clientInPlay whether the client is in the play state with the play handler
+   * @param connected whether the player is on a server now
+   * @param knownPacksAnswered whether the client's known packs answer is known
+   * @param signedChat whether the player may use signed chat
+   * @param holding the fingerprint of what the client holds
+   * @param remembered the fingerprint the destination sent last time
+   */
+  record Candidate(ProtocolVersion client, ProtocolVersion backend, boolean clientInPlay,
+      boolean connected, boolean knownPacksAnswered, boolean signedChat,
+      @Nullable String holding, @Nullable String remembered) {
+  }
+
+  static @Nullable String ineligible(Candidate candidate, boolean signedChatAllowed) {
+    if (candidate.client().lessThan(ProtocolVersion.MINECRAFT_1_20_5)
+        || !ClientResidue.supports(candidate.client())) {
+      return "client version";
+    }
+    if (candidate.backend() != candidate.client()) {
+      return "backend version";
+    }
+    if (!candidate.clientInPlay() || !candidate.connected()) {
+      return "not playing on a server";
+    }
+    if (!candidate.knownPacksAnswered()) {
+      return "known packs answer unknown";
+    }
+    if (candidate.signedChat() && !signedChatAllowed) {
+      return "signed chat";
+    }
+    if (candidate.holding() == null || !candidate.holding().equals(candidate.remembered())) {
+      return "registries differ or destination unknown";
+    }
+    return null;
+  }
+
+  /**
+   * Ends a seamless switch in flight when the server the player is leaving drops them first, so
+   * the switch finishes through the configuration state instead of a kick redirecting the player
+   * elsewhere while the destination is still being configured.
+   *
+   * @param player the player
+   * @param from the server that dropped the player
+   * @return true if a seamless switch took over, and the kick must not be handled
+   */
+  public static boolean previousServerLeft(ConnectedPlayer player, RegisteredServer from) {
+    if (!ENABLED) {
+      return false;
+    }
+    final VelocityServerConnection current = player.getConnectedServer();
+    final VelocityServerConnection inFlight = player.getConnectionInFlight();
+    if (current == null || inFlight == null || !current.getServer().equals(from)) {
+      return false;
+    }
+    final MinecraftConnection backend = inFlight.getConnection();
+    if (backend == null
+        || !(backend.getActiveSessionHandler() instanceof SeamlessConfigHandler seamless)
+        || !seamless.inProgress()) {
+      return false;
+    }
+    seamless.previousServerLeft();
+    return true;
+  }
+
+  /**
+   * Notes the known packs a backend offers the client.
+   *
+   * @param player the player
+   * @param offer the offer
+   * @param version the protocol version
+   */
+  public static void knownPacksOffered(ConnectedPlayer player, KnownPacksPacket offer,
+      ProtocolVersion version) {
+    if (ENABLED) {
+      player.getSeamlessState().offered(offer, version);
+    }
+  }
+
+  /**
+   * Notes the client's known packs answer.
+   *
+   * @param player the player
+   * @param answer the answer
+   * @return true if the proxy already answered for the client, so it must not be forwarded
+   */
+  public static boolean knownPacksAnswered(ConnectedPlayer player, KnownPacksPacket answer) {
+    return ENABLED && player.getSeamlessState().answered(answer);
+  }
+
+  /**
+   * Drops what is held for a player that left.
+   *
+   * @param player the player
+   */
+  public static void playerLeft(ConnectedPlayer player) {
+    if (ENABLED) {
+      player.getSeamlessState().reset();
+    }
   }
 
   /**
@@ -160,8 +276,9 @@ public final class SeamlessSwitch {
    * @param player the player
    */
   public static void clientReset(ConnectedPlayer player) {
-    player.getSeamlessState().residue().clear();
-    player.getSeamlessState().discardAfterJoin();
+    if (ENABLED) {
+      player.getSeamlessState().reset();
+    }
   }
 
   /**
@@ -170,6 +287,9 @@ public final class SeamlessSwitch {
    * @param player the player
    */
   public static void beforeFastSwitch(ConnectedPlayer player) {
+    if (!ENABLED) {
+      return;
+    }
     final MinecraftConnection client = player.getConnection();
     if (player.getBundleHandler().isInBundleSession()) {
       player.getBundleHandler().toggleBundleSession();
@@ -187,6 +307,9 @@ public final class SeamlessSwitch {
    * @param player the player
    */
   public static void afterFastSwitch(ConnectedPlayer player) {
+    if (!ENABLED) {
+      return;
+    }
     for (MinecraftPacket packet : player.getSeamlessState().takeAfterJoin()) {
       player.getConnection().delayedWrite(packet);
     }

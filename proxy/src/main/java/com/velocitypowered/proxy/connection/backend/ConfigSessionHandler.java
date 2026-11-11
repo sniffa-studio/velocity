@@ -141,7 +141,8 @@ public class ConfigSessionHandler implements MinecraftSessionHandler {
 
   @Override
   public boolean handle(KnownPacksPacket packet) {
-    serverConn.getPlayer().getSeamlessState().offered(packet, serverConn.ensureConnected().getProtocolVersion());
+    studio.sniffa.velocity.switching.SeamlessSwitch.knownPacksOffered(serverConn.getPlayer(), packet,
+        serverConn.ensureConnected().getProtocolVersion());
     return false;
   }
 

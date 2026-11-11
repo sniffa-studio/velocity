@@ -822,6 +822,10 @@ public class ConnectedPlayer implements MinecraftConnectionAssociation, Player, 
       return;
     }
 
+    if (studio.sniffa.velocity.switching.SeamlessSwitch.previousServerLeft(this, rs)) {
+      return;
+    }
+
     boolean kickedFromCurrent = connectedServer == null || connectedServer.getServer().equals(rs);
     ServerKickResult result;
     if (kickedFromCurrent) {
@@ -997,6 +1001,7 @@ public class ConnectedPlayer implements MinecraftConnectionAssociation, Player, 
   }
 
   void teardown() {
+    studio.sniffa.velocity.switching.SeamlessSwitch.playerLeft(this);
     if (connectionInFlight != null) {
       connectionInFlight.disconnect();
     }

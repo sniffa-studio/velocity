@@ -188,7 +188,8 @@ public class BackendPlaySessionHandler implements MinecraftSessionHandler {
 
   @Override
   public boolean handle(BossBarPacket packet) {
-    if (packet.getAction() == BossBarPacket.ADD || packet.getAction() == BossBarPacket.REMOVE) {
+    if (SeamlessSwitch.enabled()
+        && (packet.getAction() == BossBarPacket.ADD || packet.getAction() == BossBarPacket.REMOVE)) {
       SeamlessSwitch.bossBar(serverConn.getPlayer(), packet.getAction() == BossBarPacket.ADD, packet.getUuid());
     }
     if (serverConn.getPlayer().getProtocolVersion().lessThan(ProtocolVersion.MINECRAFT_1_20_2)) {
@@ -479,7 +480,9 @@ public class BackendPlaySessionHandler implements MinecraftSessionHandler {
 
   @Override
   public void handleUnknown(ByteBuf buf) {
-    SeamlessSwitch.observe(serverConn.getPlayer(), serverConn.ensureConnected().getProtocolVersion(), buf);
+    if (SeamlessSwitch.enabled()) {
+      SeamlessSwitch.observe(serverConn.getPlayer(), serverConn.ensureConnected().getProtocolVersion(), buf);
+    }
     boolean huge = buf.readableBytes() > LARGE_PACKET_THRESHOLD;
     playerConnection.delayedWrite(buf.retain());
     if (huge || ++packetsFlushed >= MAXIMUM_PACKETS_TO_FLUSH) {

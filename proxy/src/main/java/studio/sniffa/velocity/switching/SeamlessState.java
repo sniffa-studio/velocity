@@ -60,6 +60,7 @@ public final class SeamlessState {
    */
   public void offered(KnownPacksPacket offer, ProtocolVersion version) {
     lastOffer = encode(offer, version);
+    answerReplayed = false;
   }
 
   /**
@@ -114,6 +115,16 @@ public final class SeamlessState {
     final List<MinecraftPacket> out = new ArrayList<>(afterJoin);
     afterJoin.clear();
     return out;
+  }
+
+  /**
+   * Forgets the client-side leftovers and anything held for the client, because the client was
+   * reset by a configuration round or left.
+   */
+  public void reset() {
+    residue.clear();
+    discardAfterJoin();
+    answerReplayed = false;
   }
 
   /**
