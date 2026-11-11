@@ -30,9 +30,9 @@ cleanup() { [ "${KEEP:-}" = 1 ] || remove_all; }
 trap cleanup EXIT
 
 wait_for_log() {
-  local container=$1 pattern=$2 timeout=${3:-180}
+  local container=$1 pattern=$2 timeout=${3:-180} since=${4:-}
   for _ in $(seq 1 "$timeout"); do
-    docker logs "$container" 2>&1 | grep -aE "$pattern" >/dev/null && return 0
+    docker logs ${since:+--since "$since"} "$container" 2>&1 | grep -aE "$pattern" >/dev/null && return 0
     sleep 1
   done
   return 1
@@ -75,7 +75,10 @@ prepare() {
 start_backend() {
   local name=$1 floor=$2 dir=$WORK/$1
   mkdir -p "$dir/config"
-  rm -rf "$dir/world/datapacks/seamtest"
+  rm -rf "$dir/world/datapacks/seamtest" "$dir/slow-configure"
+  if [ "$name" = s2 ] && [ -s "$WORK/slow-configure.jar" ]; then
+    mkdir -p "$dir/plugins" && cp "$WORK/slow-configure.jar" "$dir/plugins/"
+  fi
   sed "s|@SECRET@|$(cat "$WORK/forwarding.secret")|" "$HERE/paper-global.yml" > "$dir/config/paper-global.yml"
   docker run -d --name "seam-$name" --network "$NET" -v "$dir":/data \
     -e EULA=TRUE -e TYPE=PAPER -e VERSION=26.2 -e ONLINE_MODE=false -e MEMORY=1G \
@@ -99,12 +102,33 @@ decorate_backend() {
   rcon "$name" bossbar add seam:bar "\"Boss bar of $name\""
 }
 
+build_slow_plugin() {
+  local src=$HERE/slow-configure
+  docker run --rm --name seam-plugin-build -v "$src":/src:ro -v "$WORK/s2/libraries":/libs:ro \
+    -v "$WORK":/out eclipse-temurin:25-jdk bash -c 'set -e; mkdir -p /tmp/b
+      javac -d /tmp/b -cp "$(find /libs -name "*.jar" | paste -sd:)" /src/seamtest/SlowConfigure.java
+      cp /src/plugin.yml /tmp/b/ && jar cf /out/slow-configure.jar -C /tmp/b .' >"$WORK/plugin-build.log" 2>&1 \
+    || { cat "$WORK/plugin-build.log"; fail "slow-configure plugin did not build"; exit 1; }
+}
+
 start_backends() {
   log "starting backends"
   start_backend s1 grass_block
   start_backend s2 snow_block
   for s in s1 s2; do
     wait_for_log "seam-$s" 'Done \(' 600 || { docker logs --tail 40 "seam-$s"; fail "$s did not start"; exit 1; }
+  done
+  if [ ! -s "$WORK/s2/plugins/slow-configure.jar" ]; then
+    log "building the plugin that can slow down s2's configuration phase"
+    build_slow_plugin
+    mkdir -p "$WORK/s2/plugins" && cp "$WORK/slow-configure.jar" "$WORK/s2/plugins/"
+    local since
+    since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    docker restart seam-s2 >/dev/null
+    wait_for_log seam-s2 'Done \(' 600 "$since" || { fail "s2 did not restart"; exit 1; }
+  fi
+  docker logs seam-s2 2>&1 | grep -a "SeamSlowConfigure" >/dev/null || { fail "slow-configure plugin not loaded on s2"; exit 1; }
+  for s in s1 s2; do
     decorate_backend "$s"
   done
 }
@@ -145,6 +169,10 @@ switch_to() {
   docker exec -d -e DISPLAY=:99 seam-client bash -c "for i in \$(seq -w 1 30); do import -window root /shot/$label/f\$i.png; done"
   sleep 0.3
   docker exec -e DISPLAY=:99 seam-client bash -c "xdotool key slash; sleep 0.6; xdotool type --delay 25 'server $target'; sleep 0.2; xdotool key Return"
+  if [ -n "${3:-}" ]; then
+    sleep 1
+    "$3"
+  fi
   for _ in $(seq 1 60); do
     [ "$(switch_lines)" -gt "$before" ] && break
     sleep 0.5
@@ -158,6 +186,25 @@ switch_to() {
   log "$label: ${line#*INFO]: }"
   echo "$line"
 }
+
+event_ns() {
+  docker logs -t "seam-$1" 2>&1 | grep -a "$PLAYER $2 the game" | tail -1 | cut -d' ' -f1 \
+    | xargs -r -I{} date -d {} +%s%N
+}
+
+quit_before_join() {
+  local label=$1 from=$2 to=$3 quit join
+  quit=$(event_ns "$from" left)
+  join=$(event_ns "$to" joined)
+  if [ -n "$quit" ] && [ -n "$join" ] && [ "$quit" -lt "$join" ]; then
+    echo "  ok   $label: left $from $(( (join - quit) / 1000000 ))ms before joining $to" | tee -a "$RESULTS/summary.txt"
+  else
+    fail "$label: did not leave $from before joining $to"
+    echo "  FAIL $label: quit on $from ($quit) not before join on $to ($join)" >> "$RESULTS/summary.txt"
+  fi
+}
+
+kick_from_s1() { rcon s1 kick "$PLAYER" Round over; }
 
 loading_frames() {
   docker exec seam-client bash -c "cd /shot/$1 && for f in f*.png; do convert \$f -crop 300x60+20+20 -resize 1x1 -depth 8 txt:- | sed -n 2p | grep -oE '\(([0-9]+,){2}[0-9]+\)' | head -1; done" 2>/dev/null \
@@ -176,7 +223,7 @@ expect() {
 }
 
 still_connected() {
-  if grep -aE "\[connected player\] $PLAYER .*has disconnected|$PLAYER .*(lost connection|kicked)" "$RESULTS/proxy.log" >/dev/null; then
+  if grep -aE "\[connected player\] $PLAYER .*has disconnected" "$RESULTS/proxy.log" >/dev/null; then
     fail "$PLAYER was disconnected"; grep -a "$PLAYER" "$RESULTS/proxy.log" | tail -5
   else
     echo "  ok   $PLAYER stayed connected" | tee -a "$RESULTS/summary.txt"
@@ -222,27 +269,40 @@ run_on() {
   switch_to s2 1-to-s2
   rcon s2 bossbar set seam:bar players "$PLAYER"
   switch_to s1 2-to-s1
+  quit_before_join 2-to-s1 s2 s1
   switch_to s2 3-to-s2
+  quit_before_join 3-to-s2 s1 s2
   switch_to s1 4-to-s1
+  quit_before_join 4-to-s1 s2 s1
+  log "s1 kicks the player while s2 is still being configured"
+  touch "$WORK/s2/slow-configure"
+  switch_to s2 5-to-s2-kicked kick_from_s1
+  rm -f "$WORK/s2/slow-configure"
+  quit_before_join 5-to-s2-kicked s1 s2
+  switch_to s1 6-to-s1
+  quit_before_join 6-to-s1 s2 s1
   log "adding a tag on s2 behind the proxy's back"
   cp -r "$HERE/datapack" "$WORK/s2/world/datapacks/seamtest"
   rcon s2 minecraft:reload
   sleep 5
-  switch_to s2 5-to-s2-changed
-  switch_to s1 6-to-s1
-  switch_to s2 7-to-s2
+  switch_to s2 7-to-s2-changed
+  switch_to s1 8-to-s1
+  switch_to s2 9-to-s2
   save_logs
   local same='seamless, registries identical' changed='seamless fallback \(registries changed.*not skippable, registries differ.*tags'
+  local kicked='seamless fallback \(previous server left\)'
   if [ "${VIA:-}" = 1 ]; then
-    same="$same|not skippable"; changed="$changed|not skippable"
+    same="$same|not skippable"; changed="$changed|not skippable"; kicked="$kicked|not skippable"
   fi
   expect 1-to-s2 'SKIPPABLE|not skippable'
   expect 2-to-s1 "$same"
   expect 3-to-s2 "$same"
   expect 4-to-s1 "$same"
-  expect 5-to-s2-changed "$changed"
-  expect 6-to-s1 'not skippable, registries differ'
-  expect 7-to-s2 'not skippable, registries differ'
+  expect 5-to-s2-kicked "$kicked"
+  expect 6-to-s1 "$same"
+  expect 7-to-s2-changed "$changed"
+  expect 8-to-s1 'not skippable, registries differ'
+  expect 9-to-s2 'not skippable, registries differ'
   grep -aE 'seamless switching.*ON - ' "$RESULTS/proxy.log" >/dev/null || fail "boot line does not say ON"
   finish_mode
 }

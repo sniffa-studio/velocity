@@ -1,0 +1,4 @@
+name: SeamSlowConfigure
+main: seamtest.SlowConfigure
+version: "1"
+api-version: "26.2"
