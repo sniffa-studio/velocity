@@ -50,10 +50,12 @@ import com.velocitypowered.proxy.protocol.packet.RemoveResourcePackPacket;
 import com.velocitypowered.proxy.protocol.packet.ResourcePackRequestPacket;
 import com.velocitypowered.proxy.protocol.packet.ResourcePackResponsePacket;
 import com.velocitypowered.proxy.protocol.packet.TransferPacket;
+import com.velocitypowered.proxy.protocol.packet.config.ActiveFeaturesPacket;
 import com.velocitypowered.proxy.protocol.packet.config.ClientboundCustomReportDetailsPacket;
 import com.velocitypowered.proxy.protocol.packet.config.ClientboundServerLinksPacket;
 import com.velocitypowered.proxy.protocol.packet.config.CodeOfConductPacket;
 import com.velocitypowered.proxy.protocol.packet.config.FinishedUpdatePacket;
+import com.velocitypowered.proxy.protocol.packet.config.KnownPacksPacket;
 import com.velocitypowered.proxy.protocol.packet.config.RegistrySyncPacket;
 import com.velocitypowered.proxy.protocol.packet.config.StartUpdatePacket;
 import com.velocitypowered.proxy.protocol.packet.config.TagsUpdatePacket;
@@ -135,6 +137,19 @@ public class ConfigSessionHandler implements MinecraftSessionHandler {
     registryFingerprint.recordTags(packet, serverConn.ensureConnected().getProtocolVersion());
     serverConn.getPlayer().getConnection().write(packet);
     return true;
+  }
+
+  @Override
+  public boolean handle(KnownPacksPacket packet) {
+    studio.sniffa.velocity.switching.SeamlessSwitch.knownPacksOffered(serverConn.getPlayer(), packet,
+        serverConn.ensureConnected().getProtocolVersion());
+    return false;
+  }
+
+  @Override
+  public boolean handle(ActiveFeaturesPacket packet) {
+    registryFingerprint.recordFeatures(packet, serverConn.ensureConnected().getProtocolVersion());
+    return false;
   }
 
   @Override
@@ -251,6 +266,7 @@ public class ConfigSessionHandler implements MinecraftSessionHandler {
     final java.util.Map<String, String> currentParts = registryFingerprint.parts();
     final String serverName = serverConn.getServerInfo().getName();
     studio.sniffa.velocity.switching.TagSnapshots.remember(serverName, registryFingerprint.tagContent());
+    studio.sniffa.velocity.switching.SeamlessSwitch.remember(serverName, smc.getProtocolVersion(), currentFingerprint);
     if (observation != null) {
       observation.partsCompared(player.getRegistryParts(), currentParts);
       observation.tagsCompared(player.getLastConfiguredServer(), serverName);

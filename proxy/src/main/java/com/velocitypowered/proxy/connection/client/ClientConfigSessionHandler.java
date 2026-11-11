@@ -175,6 +175,9 @@ public class ClientConfigSessionHandler implements MinecraftSessionHandler {
 
   @Override
   public boolean handle(KnownPacksPacket packet) {
+    if (studio.sniffa.velocity.switching.SeamlessSwitch.knownPacksAnswered(player, packet)) {
+      return true;
+    }
     callConfigurationEvent().thenRun(() -> {
       VelocityServerConnection targetServer =
           player.getConnectionInFlightOrConnectedServer();
