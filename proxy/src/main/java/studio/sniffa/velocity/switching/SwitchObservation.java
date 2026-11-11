@@ -21,6 +21,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.TreeSet;
 import java.util.concurrent.TimeUnit;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -70,6 +72,7 @@ public final class SwitchObservation {
   private String serverName = "?";
   private String previousFingerprint;
   private String currentFingerprint;
+  private List<String> differingParts = List.of();
   private boolean reported;
 
   private record Mark(String label, long nanos) {
@@ -119,6 +122,25 @@ public final class SwitchObservation {
    */
   public void mark(String label) {
     marks.add(new Mark(label, System.nanoTime()));
+  }
+
+  public void partsCompared(Map<String, String> previous, Map<String, String> current) {
+    differingParts = differing(previous, current);
+  }
+
+  private static List<String> differing(Map<String, String> previous, Map<String, String> current) {
+    if (previous == null || current == null || previous.isEmpty() || current.isEmpty()) {
+      return List.of();
+    }
+    final TreeSet<String> names = new TreeSet<>(previous.keySet());
+    names.addAll(current.keySet());
+    final List<String> out = new ArrayList<>();
+    for (String name : names) {
+      if (!Objects.equals(previous.get(name), current.get(name))) {
+        out.add(name);
+      }
+    }
+    return out;
   }
 
   /**
@@ -204,7 +226,7 @@ public final class SwitchObservation {
     return out.toString();
   }
 
-  private String verdict() {
+  String verdict() {
     if (kind == Kind.LOGIN) {
       // A login has no earlier configuration round to be redundant with, so there is nothing to
       // skip and nothing to judge. The timing is the whole point here.
@@ -220,7 +242,17 @@ public final class SwitchObservation {
       return "SKIPPABLE, registries identical (" + currentFingerprint + ")";
     }
     return "not skippable, registries differ (" + previousFingerprint + " -> " + currentFingerprint
-        + ")";
+        + ")" + differingSummary();
+  }
+
+  private String differingSummary() {
+    if (differingParts.isEmpty()) {
+      return "";
+    }
+    final int shown = Math.min(8, differingParts.size());
+    final String listed = String.join(", ", differingParts.subList(0, shown));
+    final int more = differingParts.size() - shown;
+    return " in " + listed + (more > 0 ? " and " + more + " more" : "");
   }
 
   private static long millisSince(long fromNanos) {

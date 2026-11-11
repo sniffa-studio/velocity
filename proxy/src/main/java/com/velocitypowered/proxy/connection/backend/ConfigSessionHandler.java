@@ -132,7 +132,7 @@ public class ConfigSessionHandler implements MinecraftSessionHandler {
 
   @Override
   public boolean handle(TagsUpdatePacket packet) {
-    registryFingerprint.record(packet, serverConn.ensureConnected().getProtocolVersion());
+    registryFingerprint.recordTags(packet, serverConn.ensureConnected().getProtocolVersion());
     serverConn.getPlayer().getConnection().write(packet);
     return true;
   }
@@ -248,11 +248,14 @@ public class ConfigSessionHandler implements MinecraftSessionHandler {
     // no switch, and nothing to compare against either.
     final String currentFingerprint = registryFingerprint.finish();
     final SwitchObservation observation = player.getSwitchObservation();
+    final java.util.Map<String, String> currentParts = registryFingerprint.parts();
     if (observation != null) {
+      observation.partsCompared(player.getRegistryParts(), currentParts);
       observation.configurationFinished(serverConn.getServerInfo().getName(),
           player.getRegistryFingerprint(), currentFingerprint);
     }
     player.setRegistryFingerprint(currentFingerprint);
+    player.setRegistryParts(currentParts);
 
     final ClientConfigSessionHandler configHandler = (ClientConfigSessionHandler) player.getConnection().getActiveSessionHandler();
 
@@ -325,7 +328,7 @@ public class ConfigSessionHandler implements MinecraftSessionHandler {
 
   @Override
   public boolean handle(RegistrySyncPacket packet) {
-    registryFingerprint.record(packet.content());
+    registryFingerprint.recordRegistry(packet.content());
     serverConn.getPlayer().getConnection().write(packet.retain());
     return true;
   }
