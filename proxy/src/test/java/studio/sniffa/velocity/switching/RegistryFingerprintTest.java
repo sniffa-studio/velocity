@@ -20,9 +20,12 @@ package studio.sniffa.velocity.switching;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
+import com.velocitypowered.api.network.ProtocolVersion;
 import com.velocitypowered.proxy.protocol.ProtocolUtils;
+import com.velocitypowered.proxy.protocol.packet.config.TagsUpdatePacket;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
@@ -70,5 +73,41 @@ class RegistryFingerprintTest {
     observation.configurationFinished("lobby", "aaaa", "bbbb");
     assertEquals("not skippable, registries differ (aaaa -> bbbb) in registry minecraft:enchantment",
         observation.verdict());
+  }
+
+  private static Map<String, String> tags(Map<String, Map<String, int[]>> tags) {
+    final RegistryFingerprint fingerprint = new RegistryFingerprint();
+    fingerprint.recordTags(new TagsUpdatePacket(tags), ProtocolVersion.MAXIMUM_VERSION);
+    fingerprint.finish();
+    return fingerprint.parts();
+  }
+
+  private static Map<String, Map<String, int[]>> ordered(Object... pairs) {
+    final Map<String, Map<String, int[]>> out = new LinkedHashMap<>();
+    for (int i = 0; i < pairs.length; i += 3) {
+      out.computeIfAbsent((String) pairs[i], unused -> new LinkedHashMap<>())
+          .put((String) pairs[i + 1], (int[]) pairs[i + 2]);
+    }
+    return out;
+  }
+
+  @Test
+  void reorderedTagsCountAsEqual() {
+    final Map<String, String> one = tags(ordered(
+        "minecraft:block", "minecraft:logs", new int[] {1, 2, 3},
+        "minecraft:block", "minecraft:leaves", new int[] {7, 8},
+        "minecraft:item", "minecraft:swords", new int[] {40, 41}));
+    final Map<String, String> two = tags(ordered(
+        "minecraft:item", "minecraft:swords", new int[] {41, 40},
+        "minecraft:block", "minecraft:leaves", new int[] {8, 7},
+        "minecraft:block", "minecraft:logs", new int[] {3, 1, 2}));
+    assertEquals(one, two);
+  }
+
+  @Test
+  void changedTagStillDiffers() {
+    final Map<String, String> one = tags(ordered("minecraft:block", "minecraft:logs", new int[] {1, 2, 3}));
+    final Map<String, String> two = tags(ordered("minecraft:block", "minecraft:logs", new int[] {1, 2, 4}));
+    assertNotEquals(one.get("tags minecraft:block"), two.get("tags minecraft:block"));
   }
 }

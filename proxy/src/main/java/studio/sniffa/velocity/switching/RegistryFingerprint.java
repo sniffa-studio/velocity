@@ -22,8 +22,13 @@ import com.velocitypowered.proxy.protocol.MinecraftPacket;
 import com.velocitypowered.proxy.protocol.ProtocolUtils;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
+import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.TreeMap;
@@ -130,7 +135,7 @@ public final class RegistryFingerprint {
   }
 
   public void recordRegistry(ByteBuf content) {
-    recordPart(content, true);
+    recordRegistryPart(content);
   }
 
   public void recordTags(MinecraftPacket packet, ProtocolVersion protocolVersion) {
@@ -141,10 +146,51 @@ public final class RegistryFingerprint {
     final ByteBuf buf = Unpooled.buffer();
     try {
       packet.encode(buf, ProtocolUtils.Direction.CLIENTBOUND, protocolVersion);
-      record(buf);
-      recordPart(buf, false);
+      final Map<String, byte[]> canonical = canonicalTags(buf.duplicate());
+      if (canonical == null) {
+        record(buf);
+        part("tags ?").update(buf.duplicate().nioBuffer());
+        return;
+      }
+      canonical.forEach((registry, bytes) -> {
+        digest.update(registry.getBytes(StandardCharsets.UTF_8));
+        digest.update(bytes);
+        part("tags " + registry).update(bytes);
+        anythingRecorded = true;
+      });
     } finally {
       buf.release();
+    }
+  }
+
+  static Map<String, byte[]> canonicalTags(ByteBuf buf) {
+    try {
+      final Map<String, byte[]> out = new TreeMap<>();
+      final int registries = ProtocolUtils.readVarInt(buf);
+      for (int i = 0; i < registries; i++) {
+        final String registry = ProtocolUtils.readString(buf);
+        final int count = ProtocolUtils.readVarInt(buf);
+        final Map<String, int[]> tags = new TreeMap<>();
+        for (int j = 0; j < count; j++) {
+          final String name = ProtocolUtils.readString(buf);
+          final int[] members = ProtocolUtils.readVarIntArray(buf).clone();
+          Arrays.sort(members);
+          tags.put(name, members);
+        }
+        final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        final DataOutputStream data = new DataOutputStream(bytes);
+        for (Map.Entry<String, int[]> tag : tags.entrySet()) {
+          data.writeUTF(tag.getKey());
+          data.writeInt(tag.getValue().length);
+          for (int member : tag.getValue()) {
+            data.writeInt(member);
+          }
+        }
+        out.put(registry, bytes.toByteArray());
+      }
+      return out;
+    } catch (IOException | RuntimeException unreadable) {
+      return null;
     }
   }
 
@@ -152,32 +198,15 @@ public final class RegistryFingerprint {
     return partHashes();
   }
 
-  private void recordPart(ByteBuf source, boolean registry) {
+  private void recordRegistryPart(ByteBuf source) {
     if (source == null || !source.isReadable()) {
       return;
     }
-    if (registry) {
-      record(source);
-    }
-    final ByteBuf buf = source.duplicate();
+    record(source);
     try {
-      if (registry) {
-        part("registry " + ProtocolUtils.readString(buf)).update(source.duplicate().nioBuffer());
-        return;
-      }
-      final int registries = ProtocolUtils.readVarInt(buf);
-      for (int i = 0; i < registries; i++) {
-        final int start = buf.readerIndex();
-        final String key = ProtocolUtils.readString(buf);
-        final int tags = ProtocolUtils.readVarInt(buf);
-        for (int j = 0; j < tags; j++) {
-          ProtocolUtils.readString(buf);
-          ProtocolUtils.readVarIntArray(buf);
-        }
-        part("tags " + key).update(buf.slice(start, buf.readerIndex() - start).nioBuffer());
-      }
+      part("registry " + ProtocolUtils.readString(source.duplicate())).update(source.duplicate().nioBuffer());
     } catch (RuntimeException unreadable) {
-      part(registry ? "registry ?" : "tags ?").update(source.duplicate().nioBuffer());
+      part("registry ?").update(source.duplicate().nioBuffer());
     }
   }
 
