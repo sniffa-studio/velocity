@@ -75,6 +75,8 @@ public final class SwitchObservation {
   private List<String> differingParts = List.of();
   private List<String> tagDetails = List.of();
   private boolean reported;
+  private boolean seamless;
+  private String seamlessFallback;
 
   private record Mark(String label, long nanos) {
   }
@@ -164,6 +166,22 @@ public final class SwitchObservation {
   }
 
   /**
+   * Records that the client never left its world: the proxy configured the destination itself.
+   */
+  public void seamless() {
+    seamless = true;
+  }
+
+  /**
+   * Records that a seamless switch was attempted and given up on.
+   *
+   * @param reason why, in a few words
+   */
+  public void seamlessFallback(String reason) {
+    seamlessFallback = reason;
+  }
+
+  /**
    * Records that the player is in the world, and writes the log line.
    *
    * <p>Ignores repeat calls. A switch can end in more ways than it can begin - a disconnect
@@ -232,6 +250,16 @@ public final class SwitchObservation {
   }
 
   String verdict() {
+    if (seamless) {
+      return "seamless, registries identical (" + currentFingerprint + ")";
+    }
+    if (seamlessFallback != null) {
+      return "seamless fallback (" + seamlessFallback + "), " + comparison();
+    }
+    return comparison();
+  }
+
+  private String comparison() {
     if (kind == Kind.LOGIN) {
       // A login has no earlier configuration round to be redundant with, so there is nothing to
       // skip and nothing to judge. The timing is the whole point here.

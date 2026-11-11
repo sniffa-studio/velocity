@@ -143,6 +143,23 @@ public final class RegistryFingerprint {
     encodeAndRecordTags(packet, protocolVersion);
   }
 
+  /**
+   * Folds the feature flags a server enables into the fingerprint.
+   *
+   * @param packet the feature flag packet
+   * @param protocolVersion the protocol version to encode with
+   */
+  public void recordFeatures(MinecraftPacket packet, ProtocolVersion protocolVersion) {
+    final ByteBuf buf = Unpooled.buffer();
+    try {
+      packet.encode(buf, ProtocolUtils.Direction.CLIENTBOUND, protocolVersion);
+      record(buf);
+      part("features").update(buf.duplicate().nioBuffer());
+    } finally {
+      buf.release();
+    }
+  }
+
   private void encodeAndRecordTags(MinecraftPacket packet, ProtocolVersion protocolVersion) {
     final ByteBuf buf = Unpooled.buffer();
     try {
