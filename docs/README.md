@@ -66,9 +66,34 @@ A seamless switch keeps the client out of the configuration state, so the config
 any plugin listens to one of them, every switch goes through the configuration state instead, and
 the proxy logs once which event it was.
 
+## Server groups
+
+Servers that can stand in for each other form a group:
+
+```toml
+[sniffa.groups.lobby]
+servers = ["lobby-1", "lobby-2", "lobby-3"]
+strategy = "least-players"   # or "fill" (with max-players) or "first"
+max-players = 80              # only for "fill": fill each server up to this, in order
+```
+
+A player headed for any member - the first server after login (`try`, forced hosts) or the
+server a kick redirects to - is sent to the member the strategy picks instead:
+
+- `least-players`: the member with the fewest players.
+- `fill`: the first member, in the listed order, below `max-players`; when all are full, the
+  emptiest.
+- `first`: the first member that is up.
+
+Members are pinged every 10 seconds; one that does not answer within 3 seconds is left out until
+it answers again (`[groups] lobby-2 does not answer` / `answers again` in the log). A kick never
+sends a player back to the member that kicked them. The routing runs before plugin event
+handlers, so a plugin listening to `PlayerChooseInitialServerEvent` or `KickedFromServerEvent`
+can still choose differently. `/server <name>` still goes to exactly that server.
+
 ### Testing it with a real client
 
-`tools/seamless-test/run.sh [off|on|all|signed]` starts the proxy from the checkout with two Paper 26.2
+`tools/seamless-test/run.sh [off|on|all|signed|groups]` starts the proxy from the checkout with two Paper 26.2
 backends (`seam-s1`, `seam-s2`) and a vanilla client (image `sniffa-mcshot:26`), all in Docker on
 the private network `seam-net`. The client switches servers by typing `/server`; the script records
 30 frames per switch and checks the `[switch]` lines in the proxy log. `off` runs with the feature
@@ -80,7 +105,8 @@ force the fallback. `all` runs both. `signed` tests chat signing without real ac
 both backends run [authlib-injector](https://github.com/yushijinhun/authlib-injector) against it,
 the backends enforce secure profiles and the proxy runs in online mode with
 `sniffa.seamless-switch.signed-chat=true`. The client chats before and after seamless switches and
-every message has to reach the backend signed (Paper marks unsigned chat as `[Not Secure]`). Everything is named `seam-*` and removed at the end (`KEEP=1` keeps it).
+every message has to reach the backend signed (Paper marks unsigned chat as `[Not Secure]`). `groups` puts s1 and s2 in a group, stops s1 and checks that a new player lands on s2 although
+`try` points at s1, and that the proxy notices when s1 is back. Everything is named `seam-*` and removed at the end (`KEEP=1` keeps it).
 
 Results land in `$SEAM_WORK/results/<client version>-<mode>/`: `summary.txt`, `proxy.log`,
 `client.log` and one directory of frames per switch.

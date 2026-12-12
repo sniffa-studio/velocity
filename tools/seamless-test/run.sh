@@ -166,6 +166,9 @@ start_proxy() {
   else
     options=(-Dsniffa.seamless-switch="$seamless")
   fi
+  if [ -n "${GROUP:-}" ]; then
+    printf '\n[sniffa.groups.lobby]\nservers = ["s1", "s2"]\nstrategy = "%s"\n' "$GROUP" >> "$dir/velocity.toml"
+  fi
   cp "$WORK/forwarding.secret" "$dir/forwarding.secret"
   cp "$(ls "$REPO"/proxy/build/libs/*-all.jar | head -1)" "$dir/velocity.jar"
   if [ "${VIA:-}" = 1 ]; then
@@ -207,8 +210,9 @@ start_client() {
   docker run -d --name seam-client --network "$NET" "${signed[@]}" \
     -v "$WORK/client-$MC_VERSION":/client -v "$HERE/client.sh":/client.sh:ro -v "$RESULTS":/shot \
     -e NAME="$PLAYER" -e SERVER=seam-proxy:25565 --entrypoint bash "$CLIENT_IMAGE" /client.sh >/dev/null
-  wait_for_log seam-proxy "\[login\] $PLAYER -> s1" 400 || { fail "client did not join"; return 1; }
-  rcon s1 bossbar set seam:bar players "$PLAYER"
+  local first=${1:-s1}
+  wait_for_log seam-proxy "\[login\] $PLAYER -> $first" 400 || { fail "client did not join $first"; return 1; }
+  rcon "$first" bossbar set seam:bar players "$PLAYER"
   sleep 20
   docker exec seam-client bash -c 'W=$(xdotool search --onlyvisible --name Minecraft | head -1); [ -n "$W" ] && xdotool windowactivate "$W"' >/dev/null 2>&1 || true
   shot joined
@@ -410,6 +414,21 @@ run_signed() {
   finish_mode
 }
 
+run_groups() {
+  RESULTS=$WORK/results/$MC_VERSION-groups; rm -rf "$RESULTS"; mkdir -p "$RESULTS"; : > "$RESULTS/summary.txt"
+  log "mode groups: s1 and s2 form a group, s1 goes down, a new player has to land on s2"
+  GROUP=first start_proxy false
+  grep -aE '\[sniffa\] group lobby: s1, s2 \(first\)' <(docker logs seam-proxy 2>&1) >/dev/null || fail "group not read"
+  docker stop seam-s1 >/dev/null
+  wait_for_log seam-proxy '\[groups\] s1 does not answer' 40 || fail "proxy did not notice s1 is down"
+  start_client s2 && echo "  ok   joined s2 while try points at s1 and s1 is down" | tee -a "$RESULTS/summary.txt"
+  docker start seam-s1 >/dev/null
+  wait_for_log seam-s1 'Done \(' 600 "$(date -u -d '-5 sec' +%Y-%m-%dT%H:%M:%SZ)" || fail "s1 did not come back"
+  wait_for_log seam-proxy '\[groups\] s1 answers again' 40 || fail "proxy did not notice s1 is back"
+  save_logs
+  finish_mode
+}
+
 prepare
 [ "$SIGNED" = 1 ] && start_drasl
 start_backends
@@ -418,7 +437,8 @@ case "$MODE" in
   on) run_on ;;
   all) run_off; run_on ;;
   signed) run_signed ;;
-  *) echo "usage: $0 [off|on|all|signed]"; exit 2 ;;
+  groups) run_groups ;;
+  *) echo "usage: $0 [off|on|all|signed|groups]"; exit 2 ;;
 esac
 
 log "results in $WORK/results"

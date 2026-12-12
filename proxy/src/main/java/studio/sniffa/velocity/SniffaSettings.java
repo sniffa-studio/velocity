@@ -23,10 +23,12 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
 import java.util.function.Function;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.checkerframework.checker.nullness.qual.Nullable;
+import studio.sniffa.velocity.groups.ServerGroups;
 
 /**
  * The fork's own settings, read from the {@code [sniffa]} section of {@code velocity.toml}.
@@ -44,9 +46,10 @@ public final class SniffaSettings {
    * @param timeoutMillis how long a seamless switch may wait for the destination
    * @param quitGapMillis how long the previous server gets to handle the quit before the join
    * @param source where {@code seamless} came from
+   * @param groups the server groups by name
    */
   public record Settings(boolean seamless, boolean signedChat, long timeoutMillis,
-      long quitGapMillis, String source) {
+      long quitGapMillis, String source, Map<String, ServerGroups.Group> groups) {
   }
 
   private static final String PROPERTY = "sniffa.seamless-switch";
@@ -83,6 +86,11 @@ public final class SniffaSettings {
     }
     LOGGER.info("[sniffa] seamless switching {} ({}), signed chat {}",
         current.seamless() ? "ON" : "off", current.source(), current.signedChat() ? "on" : "off");
+    for (final ServerGroups.Group group : current.groups().values()) {
+      LOGGER.info("[sniffa] group {}: {} ({}{})", group.name(), String.join(", ", group.servers()),
+          group.strategy().name().toLowerCase(java.util.Locale.ROOT).replace('_', '-'),
+          group.strategy() == ServerGroups.Strategy.FILL ? ", up to " + group.maxPlayers() : "");
+    }
   }
 
   /**
@@ -120,7 +128,8 @@ public final class SniffaSettings {
         section == null ? null : section.get("timeout-ms"), 5000);
     final long quitGap = number(properties.apply(PROPERTY + ".quit-gap-ms"),
         section == null ? null : section.get("quit-gap-ms"), 150);
-    return new Settings(seamless, signedChat, timeout, quitGap, source);
+    return new Settings(seamless, signedChat, timeout, quitGap, source,
+        Map.copyOf(ServerGroups.read(config)));
   }
 
   private static boolean flag(@Nullable String property, @Nullable String env,
