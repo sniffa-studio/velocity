@@ -91,9 +91,33 @@ sends a player back to the member that kicked them. The routing runs before plug
 handlers, so a plugin listening to `PlayerChooseInitialServerEvent` or `KickedFromServerEvent`
 can still choose differently. `/server <name>` still goes to exactly that server.
 
+## Waking sleeping servers
+
+Servers that are stopped while nobody plays can be woken when a player heads there:
+
+```toml
+[sniffa.wake]
+url = "https://waker.example/wake"   # POST {"server": "...", "player": "...", "uuid": "..."}
+token-file = "wake.token"            # optional, sent as "Authorization: Bearer <content>"
+servers = ["survival", "creative"]   # the servers that may be asleep
+hold-on = "lobby"                    # server or group a player waits on after login
+timeout-seconds = 180
+starting = "<gray><server> is starting, you will be moved over (<seconds>s)"
+refused = "<red><server> could not be started."
+gave-up = "<red><server> did not start in time."
+```
+
+When a player heads for a listed server that does not answer a ping within 1.5 seconds, the proxy
+keeps them where they are (or, right after login, sends them to `hold-on`) and calls the waker.
+Any 2xx answer means the server is starting: the player sees `starting` in the action bar and is
+moved over as soon as the server answers, checked every 2 seconds. Any other answer shows
+`refused`, so the waker decides who may start a server. After `timeout-seconds` the player gets
+`gave-up` and stays where they are. Starting the server is the waker's job: a script that runs
+`docker start`, a panel's API or a backend.
+
 ### Testing it with a real client
 
-`tools/seamless-test/run.sh [off|on|all|signed|groups]` starts the proxy from the checkout with two Paper 26.2
+`tools/seamless-test/run.sh [off|on|all|signed|groups|wake]` starts the proxy from the checkout with two Paper 26.2
 backends (`seam-s1`, `seam-s2`) and a vanilla client (image `sniffa-mcshot:26`), all in Docker on
 the private network `seam-net`. The client switches servers by typing `/server`; the script records
 30 frames per switch and checks the `[switch]` lines in the proxy log. `off` runs with the feature
@@ -106,7 +130,9 @@ both backends run [authlib-injector](https://github.com/yushijinhun/authlib-inje
 the backends enforce secure profiles and the proxy runs in online mode with
 `sniffa.seamless-switch.signed-chat=true`. The client chats before and after seamless switches and
 every message has to reach the backend signed (Paper marks unsigned chat as `[Not Secure]`). `groups` puts s1 and s2 in a group, stops s1 and checks that a new player lands on s2 although
-`try` points at s1, and that the proxy notices when s1 is back. Everything is named `seam-*` and removed at the end (`KEEP=1` keeps it).
+`try` points at s1, and that the proxy notices when s1 is back. `wake` stops s2, lists it under `[sniffa.wake]` with a small test waker, lets the
+player type `/server s2`, checks the waker got the request with its token and that the player
+stays on s1 until s2 is started and is then moved over. Everything is named `seam-*` and removed at the end (`KEEP=1` keeps it).
 
 Results land in `$SEAM_WORK/results/<client version>-<mode>/`: `summary.txt`, `proxy.log`,
 `client.log` and one directory of frames per switch.

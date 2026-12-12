@@ -29,6 +29,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.checkerframework.checker.nullness.qual.Nullable;
 import studio.sniffa.velocity.groups.ServerGroups;
+import studio.sniffa.velocity.wake.WakeSettings;
 
 /**
  * The fork's own settings, read from the {@code [sniffa]} section of {@code velocity.toml}.
@@ -47,9 +48,11 @@ public final class SniffaSettings {
    * @param quitGapMillis how long the previous server gets to handle the quit before the join
    * @param source where {@code seamless} came from
    * @param groups the server groups by name
+   * @param wake the servers that may sleep and their waker, or null
    */
   public record Settings(boolean seamless, boolean signedChat, long timeoutMillis,
-      long quitGapMillis, String source, Map<String, ServerGroups.Group> groups) {
+      long quitGapMillis, String source, Map<String, ServerGroups.Group> groups,
+      @Nullable WakeSettings wake) {
   }
 
   private static final String PROPERTY = "sniffa.seamless-switch";
@@ -91,6 +94,11 @@ public final class SniffaSettings {
           group.strategy().name().toLowerCase(java.util.Locale.ROOT).replace('_', '-'),
           group.strategy() == ServerGroups.Strategy.FILL ? ", up to " + group.maxPlayers() : "");
     }
+    final WakeSettings wake = current.wake();
+    if (wake != null) {
+      LOGGER.info("[sniffa] wake {} through {}{}", String.join(", ", wake.servers()), wake.url(),
+          wake.holdOn() == null ? "" : ", waiting on " + wake.holdOn());
+    }
   }
 
   /**
@@ -129,7 +137,7 @@ public final class SniffaSettings {
     final long quitGap = number(properties.apply(PROPERTY + ".quit-gap-ms"),
         section == null ? null : section.get("quit-gap-ms"), 150);
     return new Settings(seamless, signedChat, timeout, quitGap, source,
-        Map.copyOf(ServerGroups.read(config)));
+        Map.copyOf(ServerGroups.read(config)), WakeSettings.read(config));
   }
 
   private static boolean flag(@Nullable String property, @Nullable String env,

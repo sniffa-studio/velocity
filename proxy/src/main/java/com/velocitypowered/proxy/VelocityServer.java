@@ -307,6 +307,7 @@ public class VelocityServer implements ProxyServer, ForwardingAudience {
 
     this.doStartupConfigLoad();
     studio.sniffa.velocity.groups.GroupRouter.install(this);
+    studio.sniffa.velocity.wake.Wakeups.install(this);
 
     registerTranslations();
 

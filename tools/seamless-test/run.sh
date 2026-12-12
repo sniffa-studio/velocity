@@ -14,6 +14,7 @@ PAPER_IMAGE=itzg/minecraft-server:2026.10.0-java25
 CLIENT_IMAGE=${CLIENT_IMAGE:-sniffa-mcshot:27}
 DRASL_IMAGE=unmojang/drasl@sha256:f8529edf756e27bc5b8b170eb8d95e76385a74ce915e9a4997cc3b3f3639964b
 CURL_IMAGE=curlimages/curl:8.11.1
+PYTHON_IMAGE=python@sha256:b47659d21a60135f52f162f9a9234784dcef99bdbaf6cd57c8486bfd0eddb29d
 INJECTOR_URL=https://github.com/yushijinhun/authlib-injector/releases/download/v1.2.8/authlib-injector-1.2.8.jar
 INJECTOR_SHA256=9c7f4343e6c82034958ffb48c14a2cb0c85928be7283103ce17da00c6d5a7b10
 DRASL=http://seam-drasl:25585
@@ -29,7 +30,7 @@ fail() { printf '\033[31m[seam] FAIL\033[0m %s\n' "$*"; FAILED=1; }
 FAILED=0
 
 remove_all() {
-  for c in seam-client seam-proxy seam-s1 seam-s2 seam-drasl; do
+  for c in seam-client seam-proxy seam-s1 seam-s2 seam-drasl seam-waker; do
     docker ps -aq --filter "name=^${c}$" | xargs -r docker rm -f >/dev/null
   done
   docker network ls -q --filter "name=^${NET}$" | xargs -r docker network rm >/dev/null
@@ -165,6 +166,10 @@ start_proxy() {
     options=(-Dmojang.sessionserver="$DRASL/session/minecraft/hasJoined")
   else
     options=(-Dsniffa.seamless-switch="$seamless")
+  fi
+  if [ -n "${WAKE:-}" ]; then
+    printf 'wake-token' > "$dir/wake.token"
+    printf '\n[sniffa.wake]\nurl = "http://seam-waker:8080/wake"\ntoken-file = "wake.token"\nservers = ["s2"]\nhold-on = "s1"\ntimeout-seconds = 300\nstarting = "<gray><server> startet (<seconds>s)"\n' >> "$dir/velocity.toml"
   fi
   if [ -n "${GROUP:-}" ]; then
     printf '\n[sniffa.groups.lobby]\nservers = ["s1", "s2"]\nstrategy = "%s"\n' "$GROUP" >> "$dir/velocity.toml"
@@ -429,6 +434,44 @@ run_groups() {
   finish_mode
 }
 
+run_wake() {
+  RESULTS=$WORK/results/$MC_VERSION-wake; rm -rf "$RESULTS"; mkdir -p "$RESULTS"; : > "$RESULTS/summary.txt"
+  log "mode wake: s2 sleeps, the player asks for it, the waker is called and the player is moved over"
+  rm -rf "$WORK/wake" && mkdir -p "$WORK/wake"
+  docker run -d --name seam-waker --network "$NET" -v "$WORK/wake":/wake -v "$HERE/waker.py":/waker.py:ro \
+    "$PYTHON_IMAGE" python /waker.py >/dev/null
+  docker stop seam-s2 >/dev/null
+  WAKE=1 start_proxy false
+  grep -aE '\[sniffa\] wake s2 through http://seam-waker:8080/wake, waiting on s1' <(docker logs seam-proxy 2>&1) >/dev/null \
+    || fail "wake settings not read"
+  start_client s1
+  docker exec -e DISPLAY=:99 seam-client bash -c "xdotool key slash; sleep 0.6; xdotool type --delay 25 'server s2'; sleep 0.2; xdotool key Return"
+  for _ in $(seq 1 30); do [ -s "$WORK/wake/requests.jsonl" ] && break; sleep 1; done
+  if grep -q '"server": "s2", "player": "seamtest"' "$WORK/wake/requests.jsonl" 2>/dev/null \
+      && grep -q '"auth": "Bearer wake-token"' "$WORK/wake/requests.jsonl"; then
+    echo "  ok   the waker was asked for s2 by seamtest with the token" | tee -a "$RESULTS/summary.txt"
+  else
+    fail "the waker was not asked as expected"
+  fi
+  sleep 3
+  shot waiting-on-s1
+  docker logs seam-proxy 2>&1 | grep -aE "\[login\] $PLAYER -> s2|\[switch\] $PLAYER -> s2" >/dev/null \
+    && fail "player reached s2 before it was started"
+  local since
+  since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  docker start seam-s2 >/dev/null
+  wait_for_log seam-s2 'Done \(' 600 "$since" || fail "s2 did not start"
+  if wait_for_log seam-proxy "\[switch\] $PLAYER -> s2" 60; then
+    echo "  ok   seamtest was moved to s2 once it answered" | tee -a "$RESULTS/summary.txt"
+  else
+    fail "seamtest was not moved to s2"
+  fi
+  sleep 5
+  shot on-s2
+  save_logs
+  finish_mode
+}
+
 prepare
 [ "$SIGNED" = 1 ] && start_drasl
 start_backends
@@ -438,7 +481,8 @@ case "$MODE" in
   all) run_off; run_on ;;
   signed) run_signed ;;
   groups) run_groups ;;
-  *) echo "usage: $0 [off|on|all|signed|groups]"; exit 2 ;;
+  wake) run_wake ;;
+  *) echo "usage: $0 [off|on|all|signed|groups|wake]"; exit 2 ;;
 esac
 
 log "results in $WORK/results"
