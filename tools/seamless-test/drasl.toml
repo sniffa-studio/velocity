@@ -1,0 +1,17 @@
+Domain = "seam-drasl"
+BaseURL = "http://seam-drasl:25585"
+SignPublicKeys = true
+LogRequests = false
+EnableWebFrontEnd = true
+TokenStaleSec = 0
+TokenExpireSec = 0
+
+[RegistrationUsernamePassword.CreateNewPlayer]
+Allow = true
+
+[RegistrationNewPlayer]
+Allow = true
+RequireInvite = false
+
+[RateLimit]
+Enable = false

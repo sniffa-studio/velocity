@@ -12,6 +12,13 @@ NET=seam-net
 PLAYER=seamtest
 PAPER_IMAGE=itzg/minecraft-server:2026.10.0-java25
 CLIENT_IMAGE=${CLIENT_IMAGE:-sniffa-mcshot:27}
+DRASL_IMAGE=unmojang/drasl@sha256:f8529edf756e27bc5b8b170eb8d95e76385a74ce915e9a4997cc3b3f3639964b
+CURL_IMAGE=curlimages/curl:8.11.1
+INJECTOR_URL=https://github.com/yushijinhun/authlib-injector/releases/download/v1.2.8/authlib-injector-1.2.8.jar
+INJECTOR_SHA256=9c7f4343e6c82034958ffb48c14a2cb0c85928be7283103ce17da00c6d5a7b10
+DRASL=http://seam-drasl:25585
+SIGNED=0
+[ "$MODE" = signed ] && SIGNED=1
 VIA_JARS=(
   "https://cdn.modrinth.com/data/P1OZGk5p/versions/Fkfcr89K/ViaVersion-5.12.2.jar c6af11f50e14bc1b"
   "https://cdn.modrinth.com/data/NpvuJQoq/versions/WFO37e8T/ViaBackwards-5.12.2.jar 78bc7e5fd33ecf13"
@@ -22,7 +29,7 @@ fail() { printf '\033[31m[seam] FAIL\033[0m %s\n' "$*"; FAILED=1; }
 FAILED=0
 
 remove_all() {
-  for c in seam-client seam-proxy seam-s1 seam-s2; do
+  for c in seam-client seam-proxy seam-s1 seam-s2 seam-drasl; do
     docker ps -aq --filter "name=^${c}$" | xargs -r docker rm -f >/dev/null
   done
   docker network ls -q --filter "name=^${NET}$" | xargs -r docker network rm >/dev/null
@@ -68,6 +75,11 @@ prepare() {
       [ "$(sha512sum "$jar" | cut -c1-16)" = "$2" ] || { fail "checksum of $jar"; exit 1; }
     done
   fi
+  if [ "$SIGNED" = 1 ]; then
+    local injector=$WORK/authlib-injector.jar
+    [ -s "$injector" ] || curl -sSfLo "$injector" "$INJECTOR_URL"
+    [ "$(sha256sum "$injector" | cut -c1-64)" = "$INJECTOR_SHA256" ] || { fail "checksum of $injector"; exit 1; }
+  fi
   if [ ! -s "$WORK/forwarding.secret" ]; then
     head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' > "$WORK/forwarding.secret"
   fi
@@ -83,7 +95,13 @@ start_backend() {
     mkdir -p "$dir/plugins" && cp "$WORK/slow-configure.jar" "$dir/plugins/"
   fi
   sed "s|@SECRET@|$(cat "$WORK/forwarding.secret")|" "$HERE/paper-global.yml" > "$dir/config/paper-global.yml"
-  docker run -d --name "seam-$name" --network "$NET" -v "$dir":/data \
+  local signed=()
+  if [ "$SIGNED" = 1 ]; then
+    cp "$WORK/authlib-injector.jar" "$dir/authlib-injector.jar"
+    sed -i 's/online-mode: false/online-mode: true/' "$dir/config/paper-global.yml"
+    signed=(-e ENFORCE_SECURE_PROFILE=TRUE -e JVM_OPTS="-javaagent:/data/authlib-injector.jar=$DRASL/authlib-injector")
+  fi
+  docker run -d --name "seam-$name" --network "$NET" -v "$dir":/data "${signed[@]}" \
     -e EULA=TRUE -e TYPE=PAPER -e VERSION="$PAPER_VERSION" -e PAPER_CHANNEL="${PAPER_CHANNEL:-default}" -e ONLINE_MODE=false -e MEMORY=1G \
     -e LEVEL_TYPE=FLAT -e MODE=creative -e DIFFICULTY=peaceful -e VIEW_DISTANCE=4 \
     -e SPAWN_PROTECTION=0 -e MOTD="$name" -e SPAWN_MONSTERS=false -e SPAWN_ANIMALS=false \
@@ -140,18 +158,50 @@ start_proxy() {
   local seamless=$1 dir=$WORK/proxy
   rm -rf "$dir" && mkdir -p "$dir"
   cp "$HERE/velocity.toml" "$dir/velocity.toml"
+  local options=()
+  if [ "$SIGNED" = 1 ]; then
+    sed -i -e 's/^online-mode = false/online-mode = true/' -e 's/^force-key-authentication = true/force-key-authentication = false/' "$dir/velocity.toml"
+    options=(-Dmojang.sessionserver="$DRASL/session/minecraft/hasJoined" -Dsniffa.seamless-switch.signed-chat=true)
+  fi
   cp "$WORK/forwarding.secret" "$dir/forwarding.secret"
   cp "$(ls "$REPO"/proxy/build/libs/*-all.jar | head -1)" "$dir/velocity.jar"
   if [ "${VIA:-}" = 1 ]; then
     mkdir -p "$dir/plugins" && cp "$WORK"/via/*.jar "$dir/plugins/"
   fi
   docker run -d --name seam-proxy --network "$NET" -v "$dir":/proxy -w /proxy \
-    eclipse-temurin:25-jre java -Xmx512M -Dsniffa.seamless-switch="$seamless" -jar velocity.jar >/dev/null
+    eclipse-temurin:25-jre java -Xmx512M -Dsniffa.seamless-switch="$seamless" "${options[@]}" -jar velocity.jar >/dev/null
   wait_for_log seam-proxy 'Done \(' 120 || { docker logs --tail 40 seam-proxy; fail "proxy did not start"; exit 1; }
 }
 
+start_drasl() {
+  log "starting the login server"
+  rm -rf "$WORK/drasl" && mkdir -p "$WORK/drasl/config" "$WORK/drasl/state"
+  cp "$HERE/drasl.toml" "$WORK/drasl/config/config.toml"
+  docker run -d --name seam-drasl --network "$NET" -v "$WORK/drasl/config":/etc/drasl:ro \
+    -v "$WORK/drasl/state":/var/lib/drasl "$DRASL_IMAGE" >/dev/null
+  wait_for_log seam-drasl 'server started' 60 || { docker logs --tail 20 seam-drasl; fail "login server did not start"; exit 1; }
+  local password
+  password=$(head -c 18 /dev/urandom | base64 | tr -dc 'A-Za-z0-9')
+  docker run --rm --network "$NET" "$CURL_IMAGE" -s -o /dev/null \
+    --data-urlencode "playerName=$PLAYER" --data-urlencode "password=$password" \
+    --data-urlencode "returnUrl=$DRASL/web/registration" "$DRASL/web/register"
+  local login
+  login=$(docker run --rm --network "$NET" "$CURL_IMAGE" -s -H 'Content-Type: application/json' \
+    -d "{\"agent\":{\"name\":\"Minecraft\",\"version\":1},\"username\":\"$PLAYER\",\"password\":\"$password\"}" \
+    "$DRASL/authlib-injector/authserver/authenticate")
+  ACCESS_TOKEN=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["accessToken"])' <<<"$login")
+  PLAYER_UUID=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["selectedProfile"]["id"])' <<<"$login")
+  [ -n "$ACCESS_TOKEN" ] && [ -n "$PLAYER_UUID" ] || { fail "could not log $PLAYER in"; exit 1; }
+}
+
 start_client() {
-  docker run -d --name seam-client --network "$NET" \
+  local signed=()
+  if [ "$SIGNED" = 1 ]; then
+    signed=(-v "$WORK/authlib-injector.jar":/authlib-injector.jar:ro -e USER_TYPE=msa
+      -e AGENT="-javaagent:/authlib-injector.jar=$DRASL/authlib-injector"
+      -e ACCESS_TOKEN="$ACCESS_TOKEN" -e PLAYER_UUID="$PLAYER_UUID")
+  fi
+  docker run -d --name seam-client --network "$NET" "${signed[@]}" \
     -v "$WORK/client-$MC_VERSION":/client -v "$HERE/client.sh":/client.sh:ro -v "$RESULTS":/shot \
     -e NAME="$PLAYER" -e SERVER=seam-proxy:25565 --entrypoint bash "$CLIENT_IMAGE" /client.sh >/dev/null
   wait_for_log seam-proxy "\[login\] $PLAYER -> s1" 400 || { fail "client did not join"; return 1; }
@@ -208,6 +258,21 @@ quit_before_join() {
 }
 
 kick_from_s1() { rcon s1 kick "$PLAYER" Round over; }
+
+say() {
+  docker exec -e DISPLAY=:99 seam-client bash -c "xdotool key t; sleep 0.6; xdotool type --delay 25 '$1'; sleep 0.2; xdotool key Return"
+  sleep 3
+}
+
+chat_arrived() {
+  local server=$1 text=$2
+  if docker logs "seam-$server" 2>&1 | grep -aF "<$PLAYER> $text" >/dev/null; then
+    echo "  ok   $server got the signed message \"$text\"" | tee -a "$RESULTS/summary.txt"
+  else
+    fail "$server did not get \"$text\""
+    echo "  FAIL $server: no \"$text\" in its log" >> "$RESULTS/summary.txt"
+  fi
+}
 
 loading_frames() {
   docker exec seam-client bash -c "cd /shot/$1 && for f in f*.png; do convert \$f -crop 300x60+20+20 -resize 1x1 -depth 8 txt:- | sed -n 2p | grep -oE '\(([0-9]+,){2}[0-9]+\)' | head -1; done" 2>/dev/null \
@@ -313,13 +378,42 @@ run_on() {
   finish_mode
 }
 
+run_signed() {
+  RESULTS=$WORK/results/$MC_VERSION-signed; rm -rf "$RESULTS"; mkdir -p "$RESULTS"; : > "$RESULTS/summary.txt"
+  log "mode signed: online mode with chat signing against a local login server"
+  start_proxy true
+  start_client
+  say "hello from s1"
+  chat_arrived s1 "hello from s1"
+  switch_to s2 1-to-s2
+  say "hello from s2"
+  chat_arrived s2 "hello from s2"
+  switch_to s1 2-to-s1
+  say "back on s1"
+  chat_arrived s1 "back on s1"
+  switch_to s2 3-to-s2
+  say "back on s2"
+  chat_arrived s2 "back on s2"
+  save_logs
+  expect 1-to-s2 'SKIPPABLE|not skippable'
+  expect 2-to-s1 'seamless, registries identical'
+  expect 3-to-s2 'seamless, registries identical'
+  if grep -aiE "chat_validation|chat validation|Invalid signature|out-of-order|profile public key" \
+      "$WORK"/s1/logs/latest.log "$WORK"/s2/logs/latest.log "$RESULTS/proxy.log" >/dev/null 2>&1; then
+    fail "a server complained about the chat signature"
+  fi
+  finish_mode
+}
+
 prepare
+[ "$SIGNED" = 1 ] && start_drasl
 start_backends
 case "$MODE" in
   off) run_off ;;
   on) run_on ;;
   all) run_off; run_on ;;
-  *) echo "usage: $0 [off|on|all]"; exit 2 ;;
+  signed) run_signed ;;
+  *) echo "usage: $0 [off|on|all|signed]"; exit 2 ;;
 esac
 
 log "results in $WORK/results"

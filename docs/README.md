@@ -19,9 +19,9 @@ Off by default. Start the proxy with `-Dsniffa.seamless-switch=true` (or the env
 `SNIFFA_SEAMLESS_SWITCH=true`) to turn it on; the boot banner says whether it is on.
 
 Online-mode players (signed chat) are left out until `-Dsniffa.seamless-switch.signed-chat=true`
-(or `SNIFFA_SEAMLESS_SWITCH_SIGNED_CHAT=true`) is set as well. A 26.2 client drops its chat session
-on JoinGame and sends a new one, but that has not been tested against backends enforcing secure
-profiles; test it with real accounts before turning it on.
+(or `SNIFFA_SEAMLESS_SWITCH_SIGNED_CHAT=true`) is set as well. A 26.x client drops its chat session
+on JoinGame and sends a new one. The harness mode `signed` checks this against backends enforcing
+secure profiles, with keys signed by a local login server instead of Mojang's.
 
 When a 1.20.5+ client switches to a server whose last configuration round (for any player on the
 same protocol version) produced the same fingerprint the client holds - registries, tags and
@@ -57,14 +57,19 @@ the proxy logs once which event it was.
 
 ### Testing it with a real client
 
-`tools/seamless-test/run.sh [off|on|all]` starts the proxy from the checkout with two Paper 26.2
+`tools/seamless-test/run.sh [off|on|all|signed]` starts the proxy from the checkout with two Paper 26.2
 backends (`seam-s1`, `seam-s2`) and a vanilla client (image `sniffa-mcshot:26`), all in Docker on
 the private network `seam-net`. The client switches servers by typing `/server`; the script records
 30 frames per switch and checks the `[switch]` lines in the proxy log. `off` runs with the feature
 off. `on` runs it on: seamless switches (checking from the backend logs that the player left the
 previous server before joining the next), then s1 kicks the player while a small test plugin holds
 s2's configuration phase for 3 s, then a datapack tag is added on s2 behind the proxy's back to
-force the fallback. `all` runs both. Everything is named `seam-*` and removed at the end (`KEEP=1` keeps it).
+force the fallback. `all` runs both. `signed` tests chat signing without real accounts: a local login server
+([Drasl](https://github.com/unmojang/drasl), signing player keys) issues the login, the client and
+both backends run [authlib-injector](https://github.com/yushijinhun/authlib-injector) against it,
+the backends enforce secure profiles and the proxy runs in online mode with
+`sniffa.seamless-switch.signed-chat=true`. The client chats before and after seamless switches and
+every message has to reach the backend signed (Paper marks unsigned chat as `[Not Secure]`). Everything is named `seam-*` and removed at the end (`KEEP=1` keeps it).
 
 Results land in `$SEAM_WORK/results/<client version>-<mode>/`: `summary.txt`, `proxy.log`,
 `client.log` and one directory of frames per switch.
