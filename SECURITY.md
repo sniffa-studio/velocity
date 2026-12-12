@@ -1,15 +1,10 @@
-# Security Policy
+# Security
 
-## Supported Versions
+Please do not open a public issue for a vulnerability.
 
-We generally only fully support the latest version, the same applies to exploits such as proxy crashes. In the
-transition period during larger Velocity updates, we may still backport important fixes to the last minor or major
-release.
+- In a feature of this fork (seamless switching, server groups, waking, the `[sniffa]` settings):
+  report it privately through **Security → Report a vulnerability** on this repository.
+- In Velocity itself: follow [PaperMC's security policy](https://github.com/PaperMC/Velocity/security/policy).
 
-## Reporting a Vulnerability
-
-For any issues that are NOT proxy/server/client crashes, security vulnerabilities, or otherwise serious exploits,
-please open an issue through the [Issues tab](https://github.com/PaperMC/Velocity/issues).
-For exploits, please [join our Discord](https://discord.gg/papermc) and see the
-[#papermc-exploit-report channel](https://discord.com/channels/289587909051416579/1208749386348101682)
-for further instructions.
+We look at reports within a few days and publish a fixed release before details are made public.
+Only the latest release is supported.

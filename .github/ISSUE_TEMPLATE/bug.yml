@@ -1,0 +1,43 @@
+name: Bug in a fork feature
+description: Seamless switching, server groups, waking or the [sniffa] settings misbehave
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Sniffa Velocity version
+      description: The line "Booting up Velocity ..." from the proxy log
+    validations:
+      required: true
+  - type: input
+    id: clients
+    attributes:
+      label: Client and backend versions
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: The [sniffa] sections of velocity.toml
+      render: toml
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Proxy log
+      description: The [switch], [seamless], [groups] or [wake] lines around the problem
+      render: text
+  - type: checkboxes
+    id: upstream
+    attributes:
+      label: Upstream
+      options:
+        - label: It does not happen with the same setup on upstream Velocity
+          required: true

@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Problem in Velocity itself
+    url: https://github.com/PaperMC/Velocity/issues
+    about: Anything that also happens on upstream Velocity

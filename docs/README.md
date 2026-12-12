@@ -118,7 +118,7 @@ moved over as soon as the server answers, checked every 2 seconds. Any other ans
 ### Testing it with a real client
 
 `tools/seamless-test/run.sh [off|on|all|signed|groups|wake]` starts the proxy from the checkout with two Paper 26.2
-backends (`seam-s1`, `seam-s2`) and a vanilla client (image `sniffa-mcshot:26`), all in Docker on
+backends (`seam-s1`, `seam-s2`) and a vanilla client (image `sniffa-mcshot:27`, built from `client.Dockerfile` when missing), all in Docker on
 the private network `seam-net`. The client switches servers by typing `/server`; the script records
 30 frames per switch and checks the `[switch]` lines in the proxy log. `off` runs with the feature
 off. `on` runs it on: seamless switches (checking from the backend logs that the player left the
