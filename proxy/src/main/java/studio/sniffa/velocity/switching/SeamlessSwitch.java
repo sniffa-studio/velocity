@@ -17,6 +17,11 @@
 
 package studio.sniffa.velocity.switching;
 
+import com.velocitypowered.api.event.player.configuration.PlayerConfigurationEvent;
+import com.velocitypowered.api.event.player.configuration.PlayerEnterConfigurationEvent;
+import com.velocitypowered.api.event.player.configuration.PlayerEnteredConfigurationEvent;
+import com.velocitypowered.api.event.player.configuration.PlayerFinishConfigurationEvent;
+import com.velocitypowered.api.event.player.configuration.PlayerFinishedConfigurationEvent;
 import com.velocitypowered.api.network.ProtocolVersion;
 import com.velocitypowered.api.proxy.server.RegisteredServer;
 import com.velocitypowered.proxy.VelocityServer;
@@ -30,10 +35,15 @@ import com.velocitypowered.proxy.protocol.StateRegistry;
 import com.velocitypowered.proxy.protocol.packet.BundleDelimiterPacket;
 import com.velocitypowered.proxy.protocol.packet.config.KnownPacksPacket;
 import io.netty.buffer.ByteBuf;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.checkerframework.checker.nullness.qual.Nullable;
 
 /**
@@ -118,6 +128,14 @@ public final class SeamlessSwitch {
     if (!ENABLED) {
       return null;
     }
+    final String listened = listenedConfigurationEvent(server.getEventManager()::hasSubscribers);
+    if (listened != null) {
+      if (LISTENERS_REPORTED.compareAndSet(false, true)) {
+        LISTENERS_LOGGER.info("[seamless] off while a plugin listens to {}: switches go through the "
+            + "configuration state so the plugin sees it", listened);
+      }
+      return null;
+    }
     final ConnectedPlayer player = serverConn.getPlayer();
     final MinecraftConnection client = player.getConnection();
     final ProtocolVersion version = player.getProtocolVersion();
@@ -137,6 +155,29 @@ public final class SeamlessSwitch {
         new SwitchObservation(player.getUsername(), SwitchObservation.Kind.SWITCH));
     return new SeamlessConfigHandler(server, serverConn, regular, transition, TIMEOUT_MILLIS,
         QUIT_GAP_MILLIS);
+  }
+
+  private static final List<Class<?>> CONFIGURATION_EVENTS = List.of(
+      PlayerEnterConfigurationEvent.class, PlayerEnteredConfigurationEvent.class,
+      PlayerConfigurationEvent.class, PlayerFinishConfigurationEvent.class,
+      PlayerFinishedConfigurationEvent.class);
+  private static final Logger LISTENERS_LOGGER = LogManager.getLogger(SeamlessSwitch.class);
+  private static final AtomicBoolean LISTENERS_REPORTED = new AtomicBoolean();
+
+  /**
+   * Names the first configuration event a plugin listens to. A seamless switch keeps the client
+   * out of the configuration state, so those listeners would never run for it.
+   *
+   * @param subscribed whether a plugin listens to an event class
+   * @return the simple name of a listened event, or null if none is
+   */
+  static @Nullable String listenedConfigurationEvent(Predicate<Class<?>> subscribed) {
+    for (final Class<?> event : CONFIGURATION_EVENTS) {
+      if (subscribed.test(event)) {
+        return event.getSimpleName();
+      }
+    }
+    return null;
   }
 
   record Candidate(ProtocolVersion client, ProtocolVersion backend, boolean clientInPlay,

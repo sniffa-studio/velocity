@@ -6,11 +6,12 @@ REPO=$(cd "$HERE/../.." && pwd)
 WORK=${SEAM_WORK:-$REPO/.seamless-work}
 GRADLE_HOME_DIR=${SEAM_GRADLE:-$WORK/gradle-home}
 MC_VERSION=${MC_VERSION:-26.2}
+if [ "${VIA:-}" = 1 ]; then PAPER_VERSION=${PAPER_VERSION:-26.2}; else PAPER_VERSION=${PAPER_VERSION:-$MC_VERSION}; fi
 MODE=${1:-all}
 NET=seam-net
 PLAYER=seamtest
 PAPER_IMAGE=itzg/minecraft-server:2026.10.0-java25
-CLIENT_IMAGE=sniffa-mcshot:26
+CLIENT_IMAGE=${CLIENT_IMAGE:-sniffa-mcshot:27}
 VIA_JARS=(
   "https://cdn.modrinth.com/data/P1OZGk5p/versions/Fkfcr89K/ViaVersion-5.12.2.jar c6af11f50e14bc1b"
   "https://cdn.modrinth.com/data/NpvuJQoq/versions/WFO37e8T/ViaBackwards-5.12.2.jar 78bc7e5fd33ecf13"
@@ -52,6 +53,8 @@ build_jar() {
 }
 
 prepare() {
+  docker image inspect "$CLIENT_IMAGE" >/dev/null 2>&1 \
+    || docker build -q -t "$CLIENT_IMAGE" -f "$HERE/client.Dockerfile" "$HERE" >/dev/null
   mkdir -p "$WORK"
   build_jar
   log "preparing the $MC_VERSION client"
@@ -69,7 +72,7 @@ prepare() {
     head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' > "$WORK/forwarding.secret"
   fi
   remove_all
-  docker network create "$NET" >/dev/null
+  docker network create ${SEAM_SUBNET:+--subnet "$SEAM_SUBNET"} "$NET" >/dev/null
 }
 
 start_backend() {
@@ -81,7 +84,7 @@ start_backend() {
   fi
   sed "s|@SECRET@|$(cat "$WORK/forwarding.secret")|" "$HERE/paper-global.yml" > "$dir/config/paper-global.yml"
   docker run -d --name "seam-$name" --network "$NET" -v "$dir":/data \
-    -e EULA=TRUE -e TYPE=PAPER -e VERSION=26.2 -e ONLINE_MODE=false -e MEMORY=1G \
+    -e EULA=TRUE -e TYPE=PAPER -e VERSION="$PAPER_VERSION" -e PAPER_CHANNEL="${PAPER_CHANNEL:-default}" -e ONLINE_MODE=false -e MEMORY=1G \
     -e LEVEL_TYPE=FLAT -e MODE=creative -e DIFFICULTY=peaceful -e VIEW_DISTANCE=4 \
     -e SPAWN_PROTECTION=0 -e MOTD="$name" -e SPAWN_MONSTERS=false -e SPAWN_ANIMALS=false \
     -e GENERATOR_SETTINGS="{\"layers\":[{\"block\":\"minecraft:bedrock\",\"height\":1},{\"block\":\"minecraft:stone\",\"height\":2},{\"block\":\"minecraft:$floor\",\"height\":1}],\"biome\":\"minecraft:plains\"}" \

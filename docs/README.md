@@ -43,8 +43,17 @@ plugin message on a proxy channel, the previous server dropping the player, or m
 configuration state after all and everything the destination sent is replayed to it. The switch is
 then logged as `seamless fallback (<reason>), ...`. The player is never kicked for it.
 
-Only clients whose packet ids the proxy knows switch seamlessly: 1.21.11 and 26.2 (see
-`ClientResidue`). Other versions switch as before.
+Only clients whose packet ids the proxy knows switch seamlessly: 1.21.11, 26.2, 26.3 and 26.4
+(see `ClientResidue`; the ids come from the vanilla server's `--reports` packet list). Other
+versions switch as before. The harness below runs 1.21.11, 26.2 and 26.3 clients; a 26.4 client
+does not start in it (its renderer finds neither a Vulkan GPU nor a GLX visual under Xvfb), so
+26.4 is covered by the unit tests and the packet report only until it is tried with a real client.
+
+A seamless switch keeps the client out of the configuration state, so the configuration events
+(`PlayerEnterConfigurationEvent`, `PlayerEnteredConfigurationEvent`, `PlayerConfigurationEvent`,
+`PlayerFinishConfigurationEvent`, `PlayerFinishedConfigurationEvent`) would not fire for it. While
+any plugin listens to one of them, every switch goes through the configuration state instead, and
+the proxy logs once which event it was.
 
 ### Testing it with a real client
 
@@ -68,6 +77,9 @@ Results land in `$SEAM_WORK/results/<client version>-<mode>/`: `summary.txt`, `p
 | `SKIP_BUILD=1` | use the jar already in `proxy/build/libs` |
 | `MC_VERSION` | client version, default `26.2` |
 | `VIA=1` | put ViaVersion and ViaBackwards 5.12.2 on the proxy, for `MC_VERSION=1.21.11` |
+| `PAPER_VERSION` | Paper version of the backends, default the client version (26.2 with `VIA=1`) |
+| `PAPER_CHANNEL` | Paper build channel, e.g. `experimental` for a version without a stable build |
+| `SEAM_SUBNET` | subnet for `seam-net`, for hosts where Docker has no free address pool left |
 
 With `VIA=1` the switches are usually "not skippable": ViaBackwards 5.12.2 rewrites the 26.2
 `timeline` registry differently for each backend, so 1.21.11 clients keep switching through the

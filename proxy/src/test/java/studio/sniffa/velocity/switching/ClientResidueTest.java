@@ -42,8 +42,12 @@ class ClientResidueTest {
   }
 
   private static ByteBuf waypoint(int operation, UUID id) {
+    return waypoint(0x8A, operation, id);
+  }
+
+  private static ByteBuf waypoint(int packetId, int operation, UUID id) {
     final ByteBuf buf = Unpooled.buffer();
-    ProtocolUtils.writeVarInt(buf, 0x8A);
+    ProtocolUtils.writeVarInt(buf, packetId);
     ProtocolUtils.writeVarInt(buf, operation);
     buf.writeBoolean(true);
     ProtocolUtils.writeUuid(buf, id);
@@ -108,6 +112,28 @@ class ClientResidueTest {
     residue.observe(VERSION, Unpooled.wrappedBuffer(new byte[] {0x6A, 0x7F}));
     assertEquals(0, residue.trackedCount());
     assertTrue(ClientResidue.supports(ProtocolVersion.MINECRAFT_1_21_11));
-    assertTrue(!ClientResidue.supports(ProtocolVersion.MINECRAFT_26_3));
+    assertTrue(!ClientResidue.supports(ProtocolVersion.MINECRAFT_1_21_9));
+  }
+
+  @Test
+  void knowsThePacketIdsOf26Point3And26Point4() {
+    assertIds(ProtocolVersion.MINECRAFT_26_3, 0x6C, 0x6F, 0x8D, 0x09);
+    assertIds(ProtocolVersion.MINECRAFT_26_4, 0x6D, 0x70, 0x8E, 0x0A);
+  }
+
+  private static void assertIds(ProtocolVersion version, int objective, int team, int waypointId, int bossEvent) {
+    assertTrue(ClientResidue.supports(version));
+    final ClientResidue residue = new ClientResidue();
+    residue.observe(version, named(objective, "sidebar", 0));
+    residue.observe(version, named(team, "red", 0));
+    residue.observe(version, waypoint(waypointId, 0, new UUID(1, 2)));
+    residue.bossBar(true, new UUID(3, 4));
+    assertEquals(4, residue.trackedCount());
+
+    final List<ByteBuf> undo = residue.undo(version);
+    assertEquals(objective, ProtocolUtils.readVarInt(undo.get(0)));
+    assertEquals(team, ProtocolUtils.readVarInt(undo.get(1)));
+    assertEquals(waypointId, ProtocolUtils.readVarInt(undo.get(2)));
+    assertEquals(bossEvent, ProtocolUtils.readVarInt(undo.get(3)));
   }
 }

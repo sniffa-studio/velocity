@@ -43,7 +43,7 @@ class SeamlessSwitchTest {
         ProtocolVersion.MINECRAFT_1_20_2, ProtocolVersion.MINECRAFT_1_20_2, true, true, true,
         false, "aaaa", "aaaa"), false));
     assertEquals("client version", SeamlessSwitch.ineligible(new SeamlessSwitch.Candidate(
-        ProtocolVersion.MINECRAFT_26_3, ProtocolVersion.MINECRAFT_26_3, true, true, true, false,
+        ProtocolVersion.MINECRAFT_1_21_9, ProtocolVersion.MINECRAFT_1_21_9, true, true, true, false,
         "aaaa", "aaaa"), false));
     assertNull(SeamlessSwitch.ineligible(new SeamlessSwitch.Candidate(
         ProtocolVersion.MINECRAFT_1_21_11, ProtocolVersion.MINECRAFT_1_21_11, true, true, true,
@@ -83,5 +83,14 @@ class SeamlessSwitchTest {
         new SeamlessSwitch.Candidate(V26, V26, true, true, true, false, "aaaa", null), false));
     assertEquals("registries differ or destination unknown", SeamlessSwitch.ineligible(
         new SeamlessSwitch.Candidate(V26, V26, true, true, true, false, null, null), false));
+  }
+
+  @Test
+  void configurationListenersKeepTheRegularPath() {
+    assertNull(SeamlessSwitch.listenedConfigurationEvent(event -> false));
+    assertEquals("PlayerConfigurationEvent", SeamlessSwitch.listenedConfigurationEvent(
+        event -> event == com.velocitypowered.api.event.player.configuration.PlayerConfigurationEvent.class));
+    assertEquals("PlayerFinishedConfigurationEvent", SeamlessSwitch.listenedConfigurationEvent(
+        event -> event == com.velocitypowered.api.event.player.configuration.PlayerFinishedConfigurationEvent.class));
   }
 }

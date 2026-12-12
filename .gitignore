@@ -102,3 +102,4 @@ native/src/main/resources/linux_x86_64/velocity-cipher.so
 
 # Work directory of tools/seamless-test
 .seamless-work/
+!tools/seamless-test/velocity.toml

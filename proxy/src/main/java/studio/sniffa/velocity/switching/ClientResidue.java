@@ -50,7 +50,9 @@ public final class ClientResidue {
 
   private static final Map<ProtocolVersion, Ids> IDS = Map.of(
       ProtocolVersion.MINECRAFT_1_21_11, new Ids(0x68, 0x6B, 0x88, 0x09),
-      ProtocolVersion.MINECRAFT_26_2, new Ids(0x6A, 0x6D, 0x8A, 0x09)
+      ProtocolVersion.MINECRAFT_26_2, new Ids(0x6A, 0x6D, 0x8A, 0x09),
+      ProtocolVersion.MINECRAFT_26_3, new Ids(0x6C, 0x6F, 0x8D, 0x09),
+      ProtocolVersion.MINECRAFT_26_4, new Ids(0x6D, 0x70, 0x8E, 0x0A)
   );
 
   private static final int METHOD_ADD = 0;
