@@ -420,6 +420,7 @@ public class VelocityServer implements ProxyServer, ForwardingAudience {
     try {
       Path configPath = Path.of("velocity.toml");
       configuration = VelocityConfiguration.read(configPath);
+      studio.sniffa.velocity.SniffaSettings.load(configPath);
 
       if (!configuration.validate()) {
         logger.error("Your configuration is invalid. Velocity will not start up until the errors "
@@ -502,6 +503,7 @@ public class VelocityServer implements ProxyServer, ForwardingAudience {
     if (!newConfiguration.validate()) {
       return false;
     }
+    studio.sniffa.velocity.SniffaSettings.load(configPath);
 
     // Re-register servers. If a server is being replaced or removed, make sure to note what
     // players need to move back to a fallback server.

@@ -15,11 +15,22 @@ fork puts it back. It cannot be a plugin - the decision happens below anything t
 
 ## Seamless switching
 
-Off by default. Start the proxy with `-Dsniffa.seamless-switch=true` (or the environment variable
-`SNIFFA_SEAMLESS_SWITCH=true`) to turn it on; the boot banner says whether it is on.
+Off by default. Turn it on in `velocity.toml`:
 
-Online-mode players (signed chat) are left out until `-Dsniffa.seamless-switch.signed-chat=true`
-(or `SNIFFA_SEAMLESS_SWITCH_SIGNED_CHAT=true`) is set as well. A 26.x client drops its chat session
+```toml
+[sniffa.seamless-switch]
+enabled = true
+signed-chat = true   # also switch online-mode players with signed chat
+timeout-ms = 5000    # how long to wait for the destination before falling back
+quit-gap-ms = 150    # time the previous server gets to handle the quit before the join
+```
+
+`/velocity reload` applies changes. `-Dsniffa.seamless-switch=true|false` or the environment
+variable `SNIFFA_SEAMLESS_SWITCH` win over the file (likewise `.signed-chat`, `.timeout-ms`,
+`.quit-gap-ms` and `SNIFFA_SEAMLESS_SWITCH_SIGNED_CHAT`). After the config is read the log says
+`[sniffa] seamless switching ON (velocity.toml), signed chat on` or where an override came from.
+
+Online-mode players (signed chat) are left out until `signed-chat = true` is set as well. A 26.x client drops its chat session
 on JoinGame and sends a new one. The harness mode `signed` checks this against backends enforcing
 secure profiles, with keys signed by a local login server instead of Mojang's.
 

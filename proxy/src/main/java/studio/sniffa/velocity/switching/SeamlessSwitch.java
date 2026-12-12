@@ -45,18 +45,19 @@ import java.util.function.Supplier;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.checkerframework.checker.nullness.qual.Nullable;
+import studio.sniffa.velocity.SniffaSettings;
 
 /**
  * Switches a player between two servers without the configuration state, when the destination
  * would send the client exactly the registries and tags it already holds.
  *
- * <p>Off unless the proxy is started with {@code -Dsniffa.seamless-switch=true} or the environment
- * variable {@code SNIFFA_SEAMLESS_SWITCH=true}. Off, none of this runs.
+ * <p>Off unless {@code enabled = true} under {@code [sniffa.seamless-switch]} in velocity.toml,
+ * {@code -Dsniffa.seamless-switch=true} or {@code SNIFFA_SEAMLESS_SWITCH=true}; see
+ * {@link SniffaSettings}. Off, none of this runs.
  *
- * <p>Players with signed chat (online mode) are left out unless
- * {@code -Dsniffa.seamless-switch.signed-chat=true} or {@code SNIFFA_SEAMLESS_SWITCH_SIGNED_CHAT=true}
- * is set as well. A 26.2 client drops its chat session on JoinGame and sends a new one, but that has
- * not been tested against a server enforcing secure profiles.
+ * <p>Players with signed chat (online mode) are left out unless {@code signed-chat = true} is set
+ * as well. A 26.x client drops its chat session on JoinGame and sends a new one; the harness mode
+ * {@code signed} checks that against backends enforcing secure profiles.
  *
  * <p>The decision uses the fingerprint each server sent the last time anybody on the same protocol
  * version was configured there. That can be stale, so the backend's actual data is checked again
@@ -67,16 +68,6 @@ public final class SeamlessSwitch {
 
   /** The system property that turns the feature on. */
   public static final String PROPERTY = "sniffa.seamless-switch";
-
-  private static final boolean ENABLED = Boolean.getBoolean(PROPERTY)
-      || "true".equalsIgnoreCase(System.getenv("SNIFFA_SEAMLESS_SWITCH"));
-
-  private static final boolean SIGNED_CHAT = Boolean.getBoolean(PROPERTY + ".signed-chat")
-      || "true".equalsIgnoreCase(System.getenv("SNIFFA_SEAMLESS_SWITCH_SIGNED_CHAT"));
-
-  private static final long TIMEOUT_MILLIS = Long.getLong(PROPERTY + ".timeout-ms", 5000);
-
-  private static final long QUIT_GAP_MILLIS = Long.getLong(PROPERTY + ".quit-gap-ms", 150);
 
   private static final Map<String, String> LAST_FINGERPRINT = new ConcurrentHashMap<>();
 
@@ -89,7 +80,7 @@ public final class SeamlessSwitch {
    * @return true if seamless switching may happen
    */
   public static boolean enabled() {
-    return ENABLED;
+    return SniffaSettings.current().seamless();
   }
 
   /**
@@ -125,7 +116,7 @@ public final class SeamlessSwitch {
   public static @Nullable MinecraftSessionHandler handlerFor(VelocityServer server,
       VelocityServerConnection serverConn, MinecraftSessionHandler regular,
       Supplier<MinecraftSessionHandler> transition) {
-    if (!ENABLED) {
+    if (!enabled()) {
       return null;
     }
     final String listened = listenedConfigurationEvent(server.getEventManager()::hasSubscribers);
@@ -148,13 +139,13 @@ public final class SeamlessSwitch {
         player.isOnlineMode(),
         player.getRegistryFingerprint(),
         LAST_FINGERPRINT.get(key(serverConn.getServerInfo().getName(), version)));
-    if (ineligible(candidate, SIGNED_CHAT) != null) {
+    if (ineligible(candidate, SniffaSettings.current().signedChat()) != null) {
       return null;
     }
     player.setSwitchObservation(
         new SwitchObservation(player.getUsername(), SwitchObservation.Kind.SWITCH));
-    return new SeamlessConfigHandler(server, serverConn, regular, transition, TIMEOUT_MILLIS,
-        QUIT_GAP_MILLIS);
+    return new SeamlessConfigHandler(server, serverConn, regular, transition,
+        SniffaSettings.current().timeoutMillis(), SniffaSettings.current().quitGapMillis());
   }
 
   private static final List<Class<?>> CONFIGURATION_EVENTS = List.of(
@@ -218,7 +209,7 @@ public final class SeamlessSwitch {
    * @return true if a seamless switch took over, and the kick must not be handled
    */
   public static boolean previousServerLeft(ConnectedPlayer player, RegisteredServer from) {
-    if (!ENABLED) {
+    if (!enabled()) {
       return false;
     }
     final VelocityServerConnection current = player.getConnectedServer();
@@ -245,7 +236,7 @@ public final class SeamlessSwitch {
    */
   public static void knownPacksOffered(ConnectedPlayer player, KnownPacksPacket offer,
       ProtocolVersion version) {
-    if (ENABLED) {
+    if (enabled()) {
       player.getSeamlessState().offered(offer, version);
     }
   }
@@ -258,7 +249,7 @@ public final class SeamlessSwitch {
    * @return true if the proxy already answered for the client, so it must not be forwarded
    */
   public static boolean knownPacksAnswered(ConnectedPlayer player, KnownPacksPacket answer) {
-    return ENABLED && player.getSeamlessState().answered(answer);
+    return enabled() && player.getSeamlessState().answered(answer);
   }
 
   /**
@@ -267,7 +258,7 @@ public final class SeamlessSwitch {
    * @param player the player
    */
   public static void playerLeft(ConnectedPlayer player) {
-    if (ENABLED) {
+    if (enabled()) {
       player.getSeamlessState().reset();
     }
   }
@@ -280,7 +271,7 @@ public final class SeamlessSwitch {
    * @param packet the raw packet
    */
   public static void observe(ConnectedPlayer player, ProtocolVersion version, ByteBuf packet) {
-    if (ENABLED) {
+    if (enabled()) {
       player.getSeamlessState().residue().observe(version, packet);
     }
   }
@@ -293,7 +284,7 @@ public final class SeamlessSwitch {
    * @param id the boss bar
    */
   public static void bossBar(ConnectedPlayer player, boolean added, UUID id) {
-    if (ENABLED) {
+    if (enabled()) {
       player.getSeamlessState().residue().bossBar(added, id);
     }
   }
@@ -305,7 +296,7 @@ public final class SeamlessSwitch {
    * @param player the player
    */
   public static void clientReset(ConnectedPlayer player) {
-    if (ENABLED) {
+    if (enabled()) {
       player.getSeamlessState().reset();
     }
   }
@@ -316,7 +307,7 @@ public final class SeamlessSwitch {
    * @param player the player
    */
   public static void beforeFastSwitch(ConnectedPlayer player) {
-    if (!ENABLED) {
+    if (!enabled()) {
       return;
     }
     final MinecraftConnection client = player.getConnection();
@@ -336,7 +327,7 @@ public final class SeamlessSwitch {
    * @param player the player
    */
   public static void afterFastSwitch(ConnectedPlayer player) {
-    if (!ENABLED) {
+    if (!enabled()) {
       return;
     }
     for (MinecraftPacket packet : player.getSeamlessState().takeAfterJoin()) {

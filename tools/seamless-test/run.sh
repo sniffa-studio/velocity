@@ -161,7 +161,10 @@ start_proxy() {
   local options=()
   if [ "$SIGNED" = 1 ]; then
     sed -i -e 's/^online-mode = false/online-mode = true/' -e 's/^force-key-authentication = true/force-key-authentication = false/' "$dir/velocity.toml"
-    options=(-Dmojang.sessionserver="$DRASL/session/minecraft/hasJoined" -Dsniffa.seamless-switch.signed-chat=true)
+    printf '\n[sniffa.seamless-switch]\nenabled = %s\nsigned-chat = true\n' "$seamless" >> "$dir/velocity.toml"
+    options=(-Dmojang.sessionserver="$DRASL/session/minecraft/hasJoined")
+  else
+    options=(-Dsniffa.seamless-switch="$seamless")
   fi
   cp "$WORK/forwarding.secret" "$dir/forwarding.secret"
   cp "$(ls "$REPO"/proxy/build/libs/*-all.jar | head -1)" "$dir/velocity.jar"
@@ -169,7 +172,7 @@ start_proxy() {
     mkdir -p "$dir/plugins" && cp "$WORK"/via/*.jar "$dir/plugins/"
   fi
   docker run -d --name seam-proxy --network "$NET" -v "$dir":/proxy -w /proxy \
-    eclipse-temurin:25-jre java -Xmx512M -Dsniffa.seamless-switch="$seamless" "${options[@]}" -jar velocity.jar >/dev/null
+    eclipse-temurin:25-jre java -Xmx512M "${options[@]}" -jar velocity.jar >/dev/null
   wait_for_log seam-proxy 'Done \(' 120 || { docker logs --tail 40 seam-proxy; fail "proxy did not start"; exit 1; }
 }
 
@@ -327,7 +330,7 @@ run_off() {
   expect 1-to-s2 'first visit|SKIPPABLE|no earlier'
   expect 2-to-s1 'SKIPPABLE'
   expect 3-to-s2 'SKIPPABLE'
-  grep -aE 'seamless switching.*off, -D' "$RESULTS/proxy.log" >/dev/null || fail "boot line does not say off"
+  grep -aE '\[sniffa\] seamless switching off \(-Dsniffa.seamless-switch\)' "$RESULTS/proxy.log" >/dev/null || fail "boot line does not say off"
   ! grep -a '\[seamless\]' "$RESULTS/proxy.log" >/dev/null || fail "seamless code ran while off"
   finish_mode
 }
@@ -374,7 +377,7 @@ run_on() {
   expect 7-to-s2-changed "$changed"
   expect 8-to-s1 'not skippable, registries differ'
   expect 9-to-s2 'not skippable, registries differ'
-  grep -aE 'seamless switching.*ON - ' "$RESULTS/proxy.log" >/dev/null || fail "boot line does not say ON"
+  grep -aE '\[sniffa\] seamless switching ON \(-Dsniffa.seamless-switch\)' "$RESULTS/proxy.log" >/dev/null || fail "boot line does not say ON"
   finish_mode
 }
 
@@ -398,6 +401,8 @@ run_signed() {
   expect 1-to-s2 'SKIPPABLE|not skippable'
   expect 2-to-s1 'seamless, registries identical'
   expect 3-to-s2 'seamless, registries identical'
+  grep -aE '\[sniffa\] seamless switching ON \(velocity.toml\), signed chat on' "$RESULTS/proxy.log" >/dev/null \
+    || fail "velocity.toml did not turn seamless switching and signed chat on"
   if grep -aiE "chat_validation|chat validation|Invalid signature|out-of-order|profile public key" \
       "$WORK"/s1/logs/latest.log "$WORK"/s2/logs/latest.log "$RESULTS/proxy.log" >/dev/null 2>&1; then
     fail "a server complained about the chat signature"

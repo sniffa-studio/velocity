@@ -18,7 +18,6 @@
 package studio.sniffa.velocity;
 
 import java.util.List;
-import studio.sniffa.velocity.switching.SeamlessSwitch;
 
 /**
  * What this fork actually changes, listed where the changes are.
@@ -57,8 +56,8 @@ public final class ForkPatches {
           "times every server switch, says whether it could have been skipped and which "
               + "registries differ - /perf"),
       new Patch("seamless switching",
-          (SeamlessSwitch.enabled() ? "ON" : "off, -D" + SeamlessSwitch.PROPERTY + "=true to enable")
-              + " - keeps the client in its world when the destination sends the same registries")
+          "[sniffa.seamless-switch] enabled = true in velocity.toml - keeps the client in its "
+              + "world when the destination sends the same registries")
   );
 
   private ForkPatches() {
